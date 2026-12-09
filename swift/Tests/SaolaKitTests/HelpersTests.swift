@@ -1,0 +1,43 @@
+import XCTest
+@testable import SaolaKit
+
+final class HelpersTests: XCTestCase {
+    func testTruthyMatchesJS() {
+        XCTAssertFalse(saolaTruthy(SaolaValue.null))
+        XCTAssertFalse(saolaTruthy(""))
+        XCTAssertFalse(saolaTruthy(0.0))
+        XCTAssertTrue(saolaTruthy(SaolaValue.array([])))
+        XCTAssertTrue(saolaTruthy(SaolaValue.string("0")))
+    }
+
+    func testTextPrintsIntegersWithoutFraction() {
+        XCTAssertEqual(saolaText(3.0), "3")
+        XCTAssertEqual(saolaText(2.5), "2.5")
+        XCTAssertEqual(saolaText(SaolaValue.null), "")
+        XCTAssertEqual(saolaText(SaolaValue.bool(true)), "true")
+    }
+
+    func testJsonRoundTripAndMemberAccess() throws {
+        let v = try SaolaValue(json: Data(#"[{"id":7,"title":"a","done":false}]"#.utf8))
+        XCTAssertEqual(saolaLength(v), 1)
+        let row = saolaRows(v, key: { saolaKey($0.id) })[0]
+        XCTAssertEqual(row.id, "7")
+        XCTAssertEqual(row.value.title, "a")
+        XCTAssertEqual(row.value.done, false)
+        XCTAssertEqual(row.value.missing, .null)
+        XCTAssertEqual(try SaolaValue(json: v.jsonData()), v)
+    }
+
+    func testRoutesFillParamsAndPrefixApi() {
+        SaolaRoutes.apiURL = "http://x"
+        SaolaRoutes.register(["api.todos.update": ("api", "/api/todos/{id}"), "web.todos": ("web", "/")])
+        XCTAssertEqual(SaolaRoutes.href("api.todos.update", .object(["id": 4])), "http://x/api/todos/4")
+        XCTAssertEqual(SaolaRoutes.href("web.todos"), "/")
+    }
+
+    func testIncludesAndNullish() {
+        XCTAssertTrue(saolaIncludes("abc", "b"))
+        XCTAssertEqual(saolaOr(.null, "d"), "d")
+        XCTAssertEqual(saolaOr(0, "d"), 0)
+    }
+}
