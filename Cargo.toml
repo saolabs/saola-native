@@ -1,6 +1,6 @@
 [package]
 name = "saola-native"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -9,7 +9,7 @@ readme = "README.md"
 description = "Saola for Tauri apps: login tokens in the OS keychain (macOS, iOS, Windows, Linux) and the Android Keystore"
 keywords = ["saola", "tauri", "keychain", "keystore", "auth"]
 categories = ["os", "authentication"]
-include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE"]
+include = ["/src/**", "/Cargo.toml", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [dependencies]
 tauri = "2"

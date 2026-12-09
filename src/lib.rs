@@ -20,6 +20,11 @@
 const PREFIX: &str = "saola.";
 const MAX_KEY: usize = 64;
 
+/// A key is accepted when it starts with `saola.` and is at most 64 bytes.
+fn valid_key(key: &str) -> bool {
+    key.starts_with(PREFIX) && key.len() <= MAX_KEY
+}
+
 /// Register the Android Keystore store. The commands do this by themselves on first use; call it at start-up only to learn
 /// early that the store is unavailable. Does nothing on other platforms.
 pub fn init() {
@@ -51,7 +56,7 @@ pub use commands::{secure_delete, secure_get, secure_set};
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android"))]
 mod store {
-    use super::{MAX_KEY, PREFIX};
+    use super::{MAX_KEY, PREFIX, valid_key};
 
     #[cfg(target_os = "android")]
     pub fn android_ready() -> bool {
@@ -67,8 +72,8 @@ mod store {
     }
 
     fn entry(service: &str, key: &str) -> Result<keyring::Entry, String> {
-        if !key.starts_with(PREFIX) || key.len() > MAX_KEY {
-            return Err("invalid key".into());
+        if !valid_key(key) {
+            return Err(format!("invalid key: it must start with `{PREFIX}` and be at most {MAX_KEY} characters"));
         }
         #[cfg(target_os = "android")]
         if !android_ready() {
@@ -103,6 +108,23 @@ mod store {
     pub fn get(_: &str, _: &str) -> Result<Option<String>, String> { Err(NONE.into()) }
     pub fn set(_: &str, _: &str, _: &str) -> Result<(), String> { Err(NONE.into()) }
     pub fn delete(_: &str, _: &str) -> Result<(), String> { Err(NONE.into()) }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::{MAX_KEY, valid_key};
+
+    /// Runs everywhere, including machines with no keychain (CI): the rule that keeps the commands away from foreign entries.
+    #[test]
+    fn only_saola_keys_up_to_the_limit_are_valid() {
+        assert!(valid_key("saola.auth"));
+        assert!(valid_key(&format!("saola.{}", "x".repeat(MAX_KEY - 6))));
+        assert!(!valid_key(&format!("saola.{}", "x".repeat(MAX_KEY - 5))));
+        assert!(!valid_key("auth"));
+        assert!(!valid_key("Saola.auth"));
+        assert!(!valid_key(" saola.auth"));
+        assert!(!valid_key(""));
+    }
 }
 
 #[cfg(all(test, any(target_os = "macos", target_os = "windows", target_os = "linux")))]

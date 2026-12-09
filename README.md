@@ -5,8 +5,10 @@ Native-shell support for Saola apps built with Tauri: login tokens go to the ope
 Pure Rust — no Kotlin/Java sources and no Android SDK needed to depend on it.
 
 ```bash
-cargo add saola-native --git https://github.com/saolabs/saola-native
+cargo add saola-native
 ```
+
+Needs Rust 1.99 or newer. `tauri init` pins `rust-version = "1.92"` in the app's `Cargo.toml`; raise it to `1.99` (or `cargo add saola-native --ignore-rust-version`). `cargo run -- saola:add native` (saola-kit) does the Tauri setup and this step for you.
 
 ```rust
 // src/lib.rs of the Tauri app
@@ -33,6 +35,10 @@ macOS (Tauri 2 `.app`), the iOS Simulator (iOS 27) and an Android emulator (API 
 ## Android
 
 The Keystore is reached over JNI by `android-keyring`, registered on first use (`saola_native::init()` does it early if you prefer; it is optional and does nothing elsewhere).
-Verified on an Android 15 emulator (API 35, arm64, Google APIs): the same write / read-back / foreign-key / clear round trip passes through the Android Keystore. Not yet tried on a physical device or after an app restart on Android.
+Verified on an Android 15 emulator (API 35, arm64, Google APIs): the same write / read-back / foreign-key / clear round trip passes through the Android Keystore. Not yet tried on a physical device, or whether a token survives an app restart on Android.
+
+## Tests
+
+`cargo test` runs the key rule everywhere and, on macOS, Windows and Linux, a round trip through the real OS keychain (it needs a desktop session; on a headless Linux box without a Secret Service the keychain tests fail, the key-rule test still passes).
 
 MIT
