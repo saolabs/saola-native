@@ -39,3 +39,21 @@ public enum SaolaHttp {
 
     public static func get(_ url: String) async throws -> SaolaValue { try await request("GET", url) }
 }
+
+/// `App.API.getHttpService()` của script: phản hồi là object `{ data }` như axios.
+public struct SaolaHttpService: Sendable {
+    public init() {}
+
+    public func request(_ method: String, _ url: String, _ body: SaolaValue = .null) async throws -> SaolaValue {
+        .object(["data": try await SaolaHttp.request(method, url, body)])
+    }
+    public func get(_ url: String) async throws -> SaolaValue { try await request("GET", url) }
+    public func delete(_ url: String) async throws -> SaolaValue { try await request("DELETE", url) }
+    public func post(_ url: String, _ body: SaolaValue = .null) async throws -> SaolaValue { try await request("POST", url, body) }
+    public func put(_ url: String, _ body: SaolaValue = .null) async throws -> SaolaValue { try await request("PUT", url, body) }
+    public func patch(_ url: String, _ body: SaolaValue = .null) async throws -> SaolaValue { try await request("PATCH", url, body) }
+}
+
+public enum SaolaApp {
+    public static let http = SaolaHttpService()
+}

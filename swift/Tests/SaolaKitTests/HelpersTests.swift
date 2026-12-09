@@ -40,4 +40,16 @@ final class HelpersTests: XCTestCase {
         XCTAssertEqual(saolaOr(.null, "d"), "d")
         XCTAssertEqual(saolaOr(0, "d"), 0)
     }
+
+    func testArrayHelpersAndNumber() throws {
+        let v = try SaolaValue(json: Data(#"[{"n":1,"done":true},{"n":2,"done":false}]"#.utf8))
+        XCTAssertEqual(saolaLength(saolaFilter(v) { saolaTruthy($0.done) }), 1)
+        XCTAssertEqual(saolaMap(v) { $0.n }, .array([1, 2]))
+        XCTAssertEqual(saolaFind(v) { $0.n == 2 }.n, 2)
+        XCTAssertTrue(saolaSome(v) { $0.done == true })
+        XCTAssertFalse(saolaEvery(v) { $0.done == true })
+        XCTAssertEqual(saolaNumber("  7 "), 7)
+        XCTAssertTrue(saolaNumber("x").isNaN)
+        XCTAssertEqual(saolaNumber(.null), 0)
+    }
 }

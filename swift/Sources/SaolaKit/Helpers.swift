@@ -67,3 +67,27 @@ public func saolaRows(_ source: SaolaValue, key: ((SaolaValue) -> String)? = nil
     guard case .array(let items) = source else { return [] }
     return items.enumerated().map { SaolaRow(id: key?($1) ?? String($0), index: $0, value: $1) }
 }
+
+// ───── mảng, số và vòng lặp của script ─────
+
+public func saolaItems(_ v: SaolaValue) -> [SaolaValue] {
+    if case .array(let a) = v { return a }
+    return []
+}
+
+public func saolaFilter(_ v: SaolaValue, _ f: (SaolaValue) -> Bool) -> SaolaValue { .array(saolaItems(v).filter(f)) }
+public func saolaMap(_ v: SaolaValue, _ f: (SaolaValue) -> SaolaValue) -> SaolaValue { .array(saolaItems(v).map(f)) }
+public func saolaFind(_ v: SaolaValue, _ f: (SaolaValue) -> Bool) -> SaolaValue { saolaItems(v).first(where: f) ?? .null }
+public func saolaSome(_ v: SaolaValue, _ f: (SaolaValue) -> Bool) -> Bool { saolaItems(v).contains(where: f) }
+public func saolaEvery(_ v: SaolaValue, _ f: (SaolaValue) -> Bool) -> Bool { saolaItems(v).allSatisfy(f) }
+
+/// `Number(x)`: chuỗi không đọc được thành số là `NaN` như JS.
+public func saolaNumber(_ v: SaolaValue) -> Double {
+    switch v {
+    case .number(let n): return n
+    case .bool(let b): return b ? 1 : 0
+    case .null: return 0
+    case .string(let s): return Double(saolaTrim(s)) ?? (saolaTrim(s).isEmpty ? 0 : .nan)
+    case .array, .object: return .nan
+    }
+}
