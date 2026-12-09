@@ -11,7 +11,6 @@ cargo add saola-native --git https://github.com/saolabs/saola-native
 ```rust
 // src/lib.rs of the Tauri app
 tauri::Builder::default()
-    .setup(|_| { saola_native::init(); Ok(()) })
     .invoke_handler(tauri::generate_handler![
         saola_native::secure_get,
         saola_native::secure_set,
@@ -21,6 +20,10 @@ tauri::Builder::default()
 
 The client side is `KeychainTokenStorage` in `@saolabs/client` (it calls these three commands through `__TAURI_INTERNALS__`).
 
+## Verified
+
+macOS (Tauri 2 `.app`) and the iOS Simulator (iOS 27): the page, through `KeychainTokenStorage` from `@saolabs/client`, writes a token, reads it back through a second instance (so the in-memory copy cannot answer), is refused a key outside `saola.`, and clears it. Windows and Linux use the same crate (`keyring`) and have not been run here.
+
 ## Rules
 
 - The keychain *service* is the Tauri app identifier, so two apps never share entries.
@@ -29,7 +32,7 @@ The client side is `KeychainTokenStorage` in `@saolabs/client` (it calls these t
 
 ## Android
 
-The Keystore is reached over JNI by `android-keyring`; it is registered lazily by `init()`.
-`cargo check --target aarch64-linux-android` is clean; running on a device has not been verified yet.
+The Keystore is reached over JNI by `android-keyring`, registered on first use (`saola_native::init()` does it early if you prefer; it is optional and does nothing elsewhere).
+`cargo check --target aarch64-linux-android` is clean; running on a device or emulator has not been verified yet.
 
 MIT
