@@ -1,0 +1,82 @@
+import XCTest
+@testable import SaolaKit
+
+/// Máy chủ giả: ghi lại request, trả theo kịch bản.
+final class Stub: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var handler: ((URLRequest) -> (Int, String))?
+    nonisolated(unsafe) static var seen: [URLRequest] = []
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Stub.seen.append(request)
+        let (status, body) = Stub.handler?(request) ?? (500, "")
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+final class AuthTests: XCTestCase {
+    override func setUp() {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [Stub.self]
+        SaolaHttp.session = URLSession(configuration: cfg)
+        SaolaAuth.store = SaolaMemoryStore()
+        SaolaRoutes.apiURL = "https://api.test"
+        SaolaRoutes.register([
+            "api.auth.token.issue": (context: "api", path: "/api/auth/token"),
+            "api.auth.token.refresh": (context: "api", path: "/api/auth/refresh"),
+            "api.auth.token.revoke": (context: "api", path: "/api/auth/token"),
+            "api.todos.index": (context: "api", path: "/api/todos"),
+        ])
+        Stub.seen = []
+    }
+
+    func testSignInStoresTokensAndLaterRequestsCarryTheBearer() async throws {
+        Stub.handler = { req in
+            req.url!.path == "/api/auth/token" ? (200, #"{"token":"A1","refresh_token":"R1"}"#) : (200, "[]")
+        }
+        try await SaolaAuth.signIn(email: "a@b.c", password: "pw")
+        XCTAssertEqual(SaolaAuth.store.load(), SaolaTokens(access: "A1", refresh: "R1"))
+        _ = try await SaolaHttp.get(SaolaRoutes.href("api.todos.index"))
+        XCTAssertEqual(Stub.seen.last?.value(forHTTPHeaderField: "Authorization"), "Bearer A1")
+        XCTAssertNil(Stub.seen.first?.value(forHTTPHeaderField: "Authorization"), "đăng nhập không gửi Bearer")
+    }
+
+    func testTheTokenIsNeverSentToAnotherOrigin() async throws {
+        SaolaAuth.store.save(SaolaTokens(access: "A1"))
+        Stub.handler = { _ in (200, "{}") }
+        _ = try await SaolaHttp.get("https://other.example/x")
+        XCTAssertNil(Stub.seen.last?.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    func testA401RefreshesOnceAndRetries() async throws {
+        SaolaAuth.store.save(SaolaTokens(access: "old", refresh: "R1"))
+        Stub.handler = { req in
+            switch req.url!.path {
+            case "/api/auth/refresh": return (200, #"{"token":"new","refresh_token":"R2"}"#)
+            default: return req.value(forHTTPHeaderField: "Authorization") == "Bearer new" ? (200, "[1]") : (401, "")
+            }
+        }
+        let r = try await SaolaHttp.get("https://api.test/api/todos")
+        XCTAssertEqual(r, .array([.number(1)]))
+        XCTAssertEqual(SaolaAuth.store.load(), SaolaTokens(access: "new", refresh: "R2"))
+        XCTAssertEqual(Stub.seen.filter { $0.url!.path == "/api/auth/refresh" }.count, 1)
+    }
+
+    func testAReplayedRefreshTokenSignsTheDeviceOut() async throws {
+        SaolaAuth.store.save(SaolaTokens(access: "old", refresh: "R1"))
+        Stub.handler = { req in req.url!.path == "/api/auth/refresh" ? (409, "") : (401, "") }
+        do { _ = try await SaolaHttp.get("https://api.test/api/todos"); XCTFail("phải ném 401") } catch let f as SaolaHttp.Failure { XCTAssertEqual(f.status, 401) }
+        XCTAssertNil(SaolaAuth.store.load(), "refresh bị từ chối → xoá token, phải đăng nhập lại")
+    }
+
+    func testSignOutRevokesAndClearsEvenWhenOffline() async {
+        SaolaAuth.store.save(SaolaTokens(access: "A1", refresh: "R1"))
+        Stub.handler = { _ in (500, "") }
+        await SaolaAuth.signOut()
+        XCTAssertNil(SaolaAuth.store.load())
+        XCTAssertEqual(Stub.seen.last?.httpMethod, "DELETE")
+    }
+}

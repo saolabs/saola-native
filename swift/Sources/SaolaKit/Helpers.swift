@@ -91,3 +91,10 @@ public func saolaNumber(_ v: SaolaValue) -> Double {
     case .array, .object: return .nan
     }
 }
+
+/// `@for(i = a; i < b; i++)`: các số nguyên trong [a, b) hoặc [a, b] khi `inclusive`.
+public func saolaRange(_ a: Double, _ b: Double, inclusive: Bool = false) -> [Int] {
+    let lo = Int(a.rounded(.up)), hi = Int(b.rounded(.down))
+    let top = inclusive ? hi : (b == b.rounded(.down) ? hi - 1 : hi)
+    return lo <= top ? Array(lo...top) : []
+}

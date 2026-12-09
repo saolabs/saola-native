@@ -18,20 +18,37 @@ public enum SaolaRoutes {
     }
 }
 
-/// Máy khách HTTP tối thiểu (JSON); Bearer sẽ thêm cùng `saola-native` Secure ở pha sau.
+/// Máy khách HTTP (JSON). URL thuộc `SaolaRoutes.apiURL` được gắn Bearer của `SaolaAuth`; 401 thì thử đổi refresh token một lần rồi gửi lại.
 public enum SaolaHttp {
     public struct Failure: Error { public let status: Int }
 
+    /// Có thể đặt URLSession khác (test).
+    nonisolated(unsafe) public static var session: URLSession = .shared
+
     public static func request(_ method: String, _ url: String, _ body: SaolaValue = .null) async throws -> SaolaValue {
+        do {
+            return try await send(method, url, body, bearer: true)
+        } catch let failure as Failure where failure.status == 401 && isAPI(url) && SaolaAuth.store.load()?.refresh != nil {
+            guard await SaolaAuth.refresh() else { throw failure }
+            return try await send(method, url, body, bearer: true)
+        }
+    }
+
+    static func isAPI(_ url: String) -> Bool { !SaolaRoutes.apiURL.isEmpty && url.hasPrefix(SaolaRoutes.apiURL) }
+
+    static func send(_ method: String, _ url: String, _ body: SaolaValue, bearer: Bool) async throws -> SaolaValue {
         guard let u = URL(string: url) else { throw URLError(.badURL) }
         var req = URLRequest(url: u, timeoutInterval: 10)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if bearer, isAPI(url), let tokens = SaolaAuth.store.load() {
+            req.setValue("Bearer \(tokens.access)", forHTTPHeaderField: "Authorization")
+        }
         if body != .null {
             req.httpBody = try body.jsonData()
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await session.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw Failure(status: status) }
         return data.isEmpty ? .null : try SaolaValue(json: data)
