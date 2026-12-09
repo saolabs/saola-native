@@ -22,7 +22,7 @@ The client side is `KeychainTokenStorage` in `@saolabs/client` (it calls these t
 
 ## Verified
 
-macOS (Tauri 2 `.app`) and the iOS Simulator (iOS 27): the page, through `KeychainTokenStorage` from `@saolabs/client`, writes a token, reads it back through a second instance (so the in-memory copy cannot answer), is refused a key outside `saola.`, and clears it. Windows and Linux use the same crate (`keyring`) and have not been run here.
+macOS (Tauri 2 `.app`), the iOS Simulator (iOS 27) and an Android emulator (API 35): the page, through `KeychainTokenStorage` from `@saolabs/client`, writes a token, reads it back through a second instance (so the in-memory copy cannot answer), is refused a key outside `saola.`, and clears it. Windows and Linux use the same crate (`keyring`) and have not been run here.
 
 ## Rules
 
@@ -33,6 +33,6 @@ macOS (Tauri 2 `.app`) and the iOS Simulator (iOS 27): the page, through `Keycha
 ## Android
 
 The Keystore is reached over JNI by `android-keyring`, registered on first use (`saola_native::init()` does it early if you prefer; it is optional and does nothing elsewhere).
-`cargo check --target aarch64-linux-android` is clean; running on a device or emulator has not been verified yet.
+Verified on an Android 15 emulator (API 35, arm64, Google APIs): the same write / read-back / foreign-key / clear round trip passes through the Android Keystore. Not yet tried on a physical device or after an app restart on Android.
 
 MIT
