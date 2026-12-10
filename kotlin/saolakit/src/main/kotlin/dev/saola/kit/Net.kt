@@ -67,6 +67,7 @@ object UrlConnectionTransport : SaolaTransport {
 /** HTTP JSON. URL thuộc `SaolaRoutes.apiURL` được gắn Bearer của `SaolaAuth`; 401 thì thử đổi refresh token một lần rồi gửi lại. */
 object SaolaHttp {
     @Volatile var transport: SaolaTransport = UrlConnectionTransport
+    @Volatile var streamTransport: SaolaStreamTransport = UrlConnectionStream
 
     suspend fun request(method: String, url: String, body: SaolaValue = SaolaValue.Null): SaolaValue =
         try {

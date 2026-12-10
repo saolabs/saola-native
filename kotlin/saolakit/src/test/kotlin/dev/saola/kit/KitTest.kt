@@ -108,3 +108,58 @@ class AuthTest {
         assertNull(SaolaAuth.store.load()); assertEquals("DELETE", t.seen.last().first)
     }
 }
+
+class LiveTest {
+    @Test fun sseParserReturnsUpdateEventsOnBlankLine() {
+        val p = SaolaSse()
+        assertNull(p.feed("event: update")); assertNull(p.feed("data: [1,")); assertNull(p.feed("data: 2]"))
+        assertEquals("[1,\n2]", p.feed(""))
+        assertNull(p.feed("data: {\"a\":1}"))
+        assertEquals("{\"a\":1}", p.feed("\r"))
+    }
+
+    @Test fun sseParserIgnoresOtherEventsCommentsAndTheEndMarker() {
+        val p = SaolaSse()
+        assertNull(p.feed(": keep-alive"))
+        p.feed("event: ping"); p.feed("data: x"); assertNull(p.feed(""))
+        p.feed("event: update"); p.feed("data: </stream>"); assertNull(p.feed(""))
+        assertNull(p.feed(""))
+    }
+
+    @Test fun streamParsesJsonAndSendsTheBearerOnlyToTheApi() = runTest {
+        SaolaRoutes.apiURL = "https://api.test"
+        SaolaAuth.store = SaolaMemoryStore(SaolaTokens("A1"))
+        val seen = ArrayList<Map<String, String>>()
+        SaolaHttp.streamTransport = SaolaStreamTransport { _, headers, onLine ->
+            seen.add(headers)
+            listOf("event: update", "data: [1]", "", "event: update", "data: [2]", "").forEach(onLine)
+        }
+        val got = ArrayList<String>()
+        SaolaHttp.stream("https://api.test/api/todos/stream") { got.add(it.toJson()) }
+        SaolaHttp.stream("https://other.example/stream") { }
+        assertEquals(listOf("[1]", "[2]"), got)
+        assertEquals("Bearer A1", seen[0]["Authorization"]); assertEquals("text/event-stream", seen[0]["Accept"])
+        assertNull(seen[1]["Authorization"])
+    }
+
+    @Test fun liveRunsOnlyWhileStartedAndReopensAfterStop() = runTest {
+        SaolaRoutes.apiURL = ""
+        var opened = 0
+        SaolaHttp.streamTransport = SaolaStreamTransport { _, _, onLine ->
+            opened++
+            listOf("data: [$opened]", "").forEach(onLine)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val got = ArrayList<String>()
+        val live = SaolaLive(this)
+        live.listen("http://x/stream") { got.add(it.toJson()) }
+        testScheduler.runCurrent()
+        assertTrue("chưa start thì chưa mở", got.isEmpty())
+        live.start(); testScheduler.runCurrent()
+        assertEquals(listOf("[1]"), got)
+        live.stop(); testScheduler.runCurrent()
+        live.start(); testScheduler.runCurrent()
+        assertEquals(listOf("[1]", "[2]"), got)
+        live.stop()
+    }
+}
