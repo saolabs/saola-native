@@ -7,14 +7,15 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.security.KeyStore
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -23,19 +24,148 @@ import javax.crypto.spec.GCMParameterSpec
 /** Bảng route theo tên (hợp đồng `docs/URL_AND_ROUTE_RULES.md`): view chỉ gọi `href("tên", params)`. */
 object SaolaRoutes {
     @Volatile var apiURL = ""
+    private val lock = Any()
     private val table = HashMap<String, Pair<String, String>>()
+    private val order = ArrayList<String>()
 
-    @Synchronized fun register(routes: Map<String, Pair<String, String>>) { table.putAll(routes) }
+    fun register(routes: Map<String, Pair<String, String>>) {
+        synchronized(lock) {
+            for ((k, v) in routes) {
+                if (!table.containsKey(k)) order.add(k)
+                table[k] = v
+            }
+        }
+    }
 
-    @Synchronized fun href(name: String, params: SaolaValue = SaolaValue.Null): String {
-        val (context, path0) = table[name] ?: return ""
+    internal fun reset() {
+        synchronized(lock) {
+            apiURL = ""
+            table.clear()
+            order.clear()
+        }
+    }
+
+    fun href(name: String, params: SaolaValue = SaolaValue.Null): String {
+        val (context, path0) = synchronized(lock) { table[name] } ?: return ""
         var path = path0
-        if (params is SaolaValue.Obj) for ((k, v) in params.v) path = path.replace("{$k}", saolaText(v))
+        if (params is SaolaValue.Obj) {
+            for ((k, v) in params.orderedEntries()) {
+                if (v is SaolaValue.Null) continue
+                val enc = encodeSegment(saolaText(v))
+                if (path.contains("{$k?}")) path = path.replace("{$k?}", enc)
+                else if (path.contains("{$k}")) path = path.replace("{$k}", enc)
+            }
+        }
+        path = path.replace(Regex("""/?\{[^}]+\?\}"""), "")
+        if (path.isEmpty()) path = "/"
         return if (context == "api") apiURL + path else path
+    }
+
+    /** Khớp đường dẫn hoặc URL (`/users/42?tab=posts#bio`) về `SaolaRoute` dựa trên bảng route đã đăng ký. */
+    fun match(rawTarget: String): SaolaRoute? {
+        val (rawPath, query, fragment) = parseLocation(rawTarget)
+        val normPath = normalizePath(rawPath)
+        val snapshot = synchronized(lock) { order.mapNotNull { n -> table[n]?.let { Triple(n, it.first, it.second) } } }
+        var bestScore = Int.MIN_VALUE
+        var bestRoute: SaolaRoute? = null
+        for ((name, context, pattern) in snapshot) {
+            if (context == "api") continue
+            val m = matchPattern(pattern, normPath) ?: continue
+            if (bestRoute == null || m.first > bestScore) {
+                bestScore = m.first
+                bestRoute = SaolaRoute(name, params = m.second, query = query, path = normPath, fragment = fragment)
+            }
+        }
+        return bestRoute
+    }
+
+    private fun encodeSegment(s: String): String =
+        URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    private fun decodePart(s: String): String =
+        runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
+
+    private fun decodeQueryPart(s: String): String =
+        runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
+
+    internal fun parseLocation(raw: String): Triple<String, Map<String, String>, String> {
+        var s = raw
+        var fragment = ""
+        val hashIdx = s.indexOf('#')
+        if (hashIdx >= 0) {
+            fragment = s.substring(hashIdx + 1)
+            s = s.substring(0, hashIdx)
+        }
+        if (s.startsWith("http://") || s.startsWith("https://")) {
+            val u = runCatching { URL(s) }.getOrNull()
+            if (u != null) {
+                val q = parseQuery(u.query ?: "")
+                val p = u.path.ifEmpty { "/" }
+                return Triple(p, q, fragment)
+            }
+        }
+        val qIdx = s.indexOf('?')
+        val queryStr = if (qIdx >= 0) s.substring(qIdx + 1) else ""
+        if (qIdx >= 0) s = s.substring(0, qIdx)
+        return Triple(s.ifEmpty { "/" }, parseQuery(queryStr), fragment)
+    }
+
+    private fun parseQuery(qs: String): Map<String, String> {
+        if (qs.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (pair in qs.split('&')) {
+            if (pair.isEmpty()) continue
+            val eq = pair.indexOf('=')
+            if (eq < 0) out[decodeQueryPart(pair)] = ""
+            else out[decodeQueryPart(pair.substring(0, eq))] = decodeQueryPart(pair.substring(eq + 1))
+        }
+        return out
+    }
+
+    internal fun normalizePath(raw: String): String {
+        var p = if (raw.startsWith("/")) raw else "/$raw"
+        while (p.length > 1 && p.endsWith("/")) p = p.dropLast(1)
+        return p
+    }
+
+    private fun matchPattern(pattern: String, path: String): Pair<Int, Map<String, String>>? {
+        val pSegs = normalizePath(pattern).split('/').filter { it.isNotEmpty() }
+        val uSegs = normalizePath(path).split('/').filter { it.isNotEmpty() }
+        val params = LinkedHashMap<String, String>()
+        var score = 0
+        var ui = 0
+        for (seg in pSegs) {
+            if (seg.startsWith("{") && seg.endsWith("?}")) {
+                val name = seg.substring(1, seg.length - 2)
+                if (ui < uSegs.size) {
+                    params[name] = decodePart(uSegs[ui])
+                    ui++
+                    score += 10
+                } else {
+                    score += 5
+                }
+            } else if (seg.startsWith("{") && seg.endsWith("}")) {
+                if (ui >= uSegs.size) return null
+                val name = seg.substring(1, seg.length - 1)
+                params[name] = decodePart(uSegs[ui])
+                ui++
+                score += 20
+            } else {
+                if (ui >= uSegs.size || seg != uSegs[ui]) return null
+                ui++
+                score += 100
+            }
+        }
+        if (ui != uSegs.size) return null
+        return score to params
     }
 }
 
-class SaolaHttpFailure(val status: Int) : Exception("HTTP $status")
+class SaolaHttpFailure(
+    val status: Int,
+    override val message: String = "HTTP $status",
+    val body: SaolaValue = SaolaValue.Null,
+) : Exception(message)
 
 /** Tầng mạng thay được (test dùng máy chủ giả). */
 fun interface SaolaTransport {
@@ -64,60 +194,226 @@ object UrlConnectionTransport : SaolaTransport {
         }
 }
 
-/** HTTP JSON. URL thuộc `SaolaRoutes.apiURL` được gắn Bearer của `SaolaAuth`; 401 thì thử đổi refresh token một lần rồi gửi lại. */
+/** HTTP JSON theo hợp đồng Saola v2 (`X-Saola-Client: 2`, `X-Sao-Response: json`, Bearer cho `apiURL`, tự đồng bộ `auth`). */
 object SaolaHttp {
     @Volatile var transport: SaolaTransport = UrlConnectionTransport
     @Volatile var streamTransport: SaolaStreamTransport = UrlConnectionStream
 
-    suspend fun request(method: String, url: String, body: SaolaValue = SaolaValue.Null): SaolaValue =
+    suspend fun request(
+        method: String,
+        url: String,
+        body: SaolaValue = SaolaValue.Null,
+        headers: Map<String, String> = emptyMap(),
+    ): SaolaValue =
         try {
-            send(method, url, body, bearer = true)
+            send(method, url, body, bearer = true, extraHeaders = headers)
         } catch (f: SaolaHttpFailure) {
-            if (f.status == 401 && isApi(url) && SaolaAuth.store.load()?.refresh != null && SaolaAuth.refresh()) send(method, url, body, bearer = true) else throw f
+            if (f.status == 401 && isApi(url) && SaolaAuth.store.load()?.refresh != null && SaolaAuth.refresh()) {
+                send(method, url, body, bearer = true, extraHeaders = headers)
+            } else throw f
         }
 
     suspend fun get(url: String): SaolaValue = request("GET", url)
 
+    /** Gọi trang theo giao thức phong bì `{ data, view?, auth?, i18n? }` của Saola server. */
+    suspend fun fetchPage(url: String, headers: Map<String, String> = emptyMap()): SaolaValue {
+        val authRev = SaolaAuth.revision
+        val payload = request("GET", url, SaolaValue.Null, headers = headers)
+        if (payload is SaolaValue.Obj && payload.v.containsKey("data") &&
+            (payload.v.containsKey("view") || payload.v.containsKey("viewContext") || payload.v.containsKey("auth") || payload.v.containsKey("i18n"))
+        ) {
+            val i18n = payload.v["i18n"]
+            if (i18n != null && i18n !is SaolaValue.Null) {
+                runCatching { SaolaApp.i18n.applyLanguageConfig(i18n) }
+            }
+            val authSnap = payload.v["auth"]
+            if (isApi(url) && SaolaAuth.revision == authRev && authSnap != null && SaolaAuth.isValidSnapshot(authSnap)) {
+                runCatching { SaolaAuth.sync(authSnap) }
+            }
+            return payload.v["data"] ?: SaolaValue.Null
+        }
+        return payload
+    }
+
     internal fun isApi(url: String) = SaolaRoutes.apiURL.isNotEmpty() && url.startsWith(SaolaRoutes.apiURL)
 
-    internal suspend fun send(method: String, url: String, body: SaolaValue, bearer: Boolean): SaolaValue {
+    private fun buildUrl(url: String, method: String, body: SaolaValue): String {
+        if ((method == "GET" || method == "HEAD") && body is SaolaValue.Obj && body.v.isNotEmpty()) {
+            val sep = if ('?' in url) '&' else '?'
+            val q = body.orderedEntries().filter { it.second !is SaolaValue.Null }.joinToString("&") { (k, v) ->
+                URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(JS.str(v), "UTF-8")
+            }
+            return if (q.isEmpty()) url else "$url$sep$q"
+        }
+        return url
+    }
+
+    internal suspend fun send(
+        method: String,
+        url: String,
+        body: SaolaValue,
+        bearer: Boolean,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): SaolaValue {
+        val upper = method.uppercase()
+        val finalUrl = buildUrl(url, upper, body)
+        val authRevision = SaolaAuth.revision
+
+        if (bearer && isApi(finalUrl) && SaolaAuth.needsProactiveRotation()) {
+            SaolaAuth.refresh()
+        }
+
         val headers = HashMap<String, String>()
         headers["Accept"] = "application/json"
-        if (bearer && isApi(url)) SaolaAuth.store.load()?.let { headers["Authorization"] = "Bearer ${it.access}" }
+        headers["X-Saola-Client"] = "2"
+        headers["X-Sao-Response"] = "json"
+        for ((k, v) in SaolaApp.http.headersSnapshot()) headers.putIfAbsent(k, v)
+        headers.putAll(extraHeaders)
+        if (bearer && isApi(finalUrl)) SaolaAuth.store.load()?.let { headers["Authorization"] = "Bearer ${it.access}" }
         var payload: String? = null
-        if (body != SaolaValue.Null) {
+        if (body != SaolaValue.Null && upper != "GET" && upper != "HEAD") {
             payload = body.toJson()
-            headers["Content-Type"] = "application/json"
+            if (!headers.containsKey("Content-Type")) headers["Content-Type"] = "application/json"
         }
-        val (status, text) = transport.execute(method, url, headers, payload)
-        if (status !in 200..299) throw SaolaHttpFailure(status)
-        return if (text.isEmpty()) SaolaValue.Null else SaolaValue.parse(text)
+        val (status, text) = transport.execute(upper, finalUrl, headers, payload)
+        val parsed = if (text.isEmpty()) SaolaValue.Null else (runCatching { SaolaValue.parse(text) }.getOrNull() ?: SaolaValue.Null)
+        if (status !in 200..299) {
+            val srvMsg = (parsed["message"] as? SaolaValue.Str)?.v?.let(JS::trim)?.takeIf { it.isNotEmpty() }
+            throw SaolaHttpFailure(status, srvMsg ?: "HTTP $status", parsed)
+        }
+        if (bearer && isApi(finalUrl) && SaolaAuth.revision == authRevision && SaolaAuth.isValidSnapshot(parsed["auth"])) {
+            runCatching { SaolaAuth.sync(parsed["auth"]) }
+        }
+        return parsed
     }
 }
 
-/** `App.API.getHttpService()` của script: phản hồi là object `{ data }` như axios. */
+/** `App.API.getHttpService()` / `App.Http` của script: phản hồi là object `{ data }` như axios. */
 class SaolaHttpService {
-    suspend fun request(method: String, url: String, body: SaolaValue = SaolaValue.Null): SaolaValue =
-        SaolaValue.Obj(mapOf("data" to SaolaHttp.request(method, url, body)))
+    private val lock = Any()
+    private var baseUrl = ""
+    private var timeoutMs = 10_000.0
+    private val defaultHeaders = LinkedHashMap<String, String>()
 
-    suspend fun get(url: String) = request("GET", url)
+    fun setBaseUrl(url: String): SaolaHttpService {
+        synchronized(lock) { baseUrl = if (url.endsWith("/")) url.dropLast(1) else url }
+        return this
+    }
+
+    fun setTimeout(ms: Double): SaolaHttpService {
+        synchronized(lock) { timeoutMs = maxOf(1.0, ms) }
+        return this
+    }
+
+    fun setHeader(name: String, value: String): SaolaHttpService {
+        synchronized(lock) { defaultHeaders[name] = value }
+        return this
+    }
+
+    fun setDefaultHeaders(headers: Map<String, String>): SaolaHttpService {
+        synchronized(lock) { defaultHeaders.putAll(headers) }
+        return this
+    }
+
+    fun removeHeader(name: String): SaolaHttpService {
+        synchronized(lock) { defaultHeaders.remove(name) }
+        return this
+    }
+
+    fun header(name: String): String? = synchronized(lock) { defaultHeaders[name] }
+    fun headersSnapshot(): Map<String, String> = synchronized(lock) { HashMap(defaultHeaders) }
+
+    internal fun reset() {
+        synchronized(lock) {
+            baseUrl = ""
+            timeoutMs = 10_000.0
+            defaultHeaders.clear()
+        }
+    }
+
+    private fun resolveUrl(url: String): String {
+        val base = synchronized(lock) { baseUrl }
+        if (base.isEmpty() || url.startsWith("http://") || url.startsWith("https://")) return url
+        return base + if (url.startsWith("/")) url else "/$url"
+    }
+
+    suspend fun request(method: String, url: String, body: SaolaValue = SaolaValue.Null): SaolaValue {
+        val hdrs = headersSnapshot()
+        val full = resolveUrl(url)
+        return SaolaValue.Obj(mapOf("data" to SaolaHttp.request(method, full, body, headers = hdrs)))
+    }
+
+    suspend fun get(url: String, query: SaolaValue = SaolaValue.Null) = request("GET", url, query)
     suspend fun delete(url: String) = request("DELETE", url)
     suspend fun post(url: String, body: SaolaValue = SaolaValue.Null) = request("POST", url, body)
     suspend fun put(url: String, body: SaolaValue = SaolaValue.Null) = request("PUT", url, body)
     suspend fun patch(url: String, body: SaolaValue = SaolaValue.Null) = request("PATCH", url, body)
 }
 
-object SaolaApp {
-    val http = SaolaHttpService()
+/** `App.API` của client (`ApiClient.ts`). */
+class SaolaApi(private val http: SaolaHttpService) {
+    private val lock = Any()
+    private val endpoints = LinkedHashMap<String, SaolaValue>()
 
-    /** Gọi một lần ở `Application`/`Activity`: bật kho token an toàn (Android Keystore). */
-    fun init(context: Context) { SaolaAuth.store = SaolaKeystoreStore(context.applicationContext) }
+    init { setupDefaultHeaders() }
+
+    private fun setupDefaultHeaders() {
+        http.setHeader("Content-Type", "application/json")
+        http.setHeader("Accept", "application/json")
+        http.setHeader("X-Requested-With", "XMLHttpRequest")
+        http.setHeader("X-DATA-TYPE", "json")
+    }
+
+    internal fun reset() {
+        synchronized(lock) { endpoints.clear() }
+        setupDefaultHeaders()
+    }
+
+    fun getHttpService(): SaolaHttpService = http
+
+    fun initConfig(config: SaolaValue) {
+        val o = config as? SaolaValue.Obj ?: return
+        (o.v["baseUrl"] as? SaolaValue.Str)?.let { http.setBaseUrl(it.v) }
+        (o.v["timeout"] as? SaolaValue.Num)?.let { http.setTimeout(it.v) }
+        (o.v["headers"] as? SaolaValue.Obj)?.orderedEntries()?.forEach { (k, v) -> http.setHeader(k, JS.str(v)) }
+        (o.v["endpoints"] as? SaolaValue.Obj)?.orderedEntries()?.forEach { (k, v) ->
+            synchronized(lock) { endpoints[k] = v }
+        }
+    }
+
+    fun setEndpoint(key: String, value: SaolaValue) {
+        synchronized(lock) {
+            val existing = (endpoints[key] as? SaolaValue.Obj)?.v?.toMutableMap() ?: LinkedHashMap()
+            when (value) {
+                is SaolaValue.Str -> existing["url"] = value
+                is SaolaValue.Obj -> existing.putAll(value.v)
+                else -> {}
+            }
+            endpoints[key] = SaolaValue.Obj(existing)
+        }
+    }
+
+    suspend fun getViewData(uri: String): SaolaValue = try {
+        SaolaHttp.fetchPage(uri, headers = http.headersSnapshot())
+    } catch (e: Exception) {
+        SaolaApp.logger.error("[API] Error getting view data:", e.toString())
+        SaolaValue.Obj(emptyMap())
+    }
+
+    suspend fun getSystemConfig(): SaolaValue {
+        val ep = synchronized(lock) { (endpoints["system"]?.get("config") as? SaolaValue.Str)?.v }
+        return if (ep.isNullOrEmpty()) SaolaValue.Obj(emptyMap()) else getViewData(ep)
+    }
+
+    suspend fun getSystemData(): SaolaValue {
+        val ep = synchronized(lock) { (endpoints["system"]?.get("data") as? SaolaValue.Str)?.v }
+        return if (ep.isNullOrEmpty()) SaolaValue.Obj(emptyMap()) else getViewData(ep)
+    }
 }
 
-// ───── Bearer ─────
+// ───── Bearer + Auth User/Guard State ─────
 
-/** Cặp token của một lần đăng nhập thiết bị (`api.auth.token.*`): `access` là Bearer, `refresh` chỉ để xin cặp mới. */
-data class SaolaTokens(val access: String, val refresh: String? = null)
+data class SaolaTokens(val access: String, val refresh: String? = null, val expiresAt: Double? = null)
 
 interface SaolaTokenStore {
     fun load(): SaolaTokens?
@@ -129,7 +425,6 @@ class SaolaMemoryStore(private var tokens: SaolaTokens? = null) : SaolaTokenStor
     @Synchronized override fun save(tokens: SaolaTokens?) { this.tokens = tokens }
 }
 
-/** Token mã hoá AES-GCM bằng khoá không xuất được của Android Keystore, lưu trong SharedPreferences riêng của app. */
 class SaolaKeystoreStore(context: Context) : SaolaTokenStore {
     private val prefs: SharedPreferences = context.getSharedPreferences("saola.tokens", Context.MODE_PRIVATE)
 
@@ -147,12 +442,18 @@ class SaolaKeystoreStore(context: Context) : SaolaTokenStore {
         val raw = Base64.decode(prefs.getString("v", null) ?: return null, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0, 12))) }
         val json = SaolaValue.parse(String(c.doFinal(raw, 12, raw.size - 12)))
-        (json["access"] as? SaolaValue.Str)?.let { SaolaTokens(it.v, (json["refresh"] as? SaolaValue.Str)?.v) }
+        (json["access"] as? SaolaValue.Str)?.let {
+            SaolaTokens(it.v, (json["refresh"] as? SaolaValue.Str)?.v, (json["expires_at"] as? SaolaValue.Num)?.v)
+        }
     } catch (_: Exception) { null }
 
     override fun save(tokens: SaolaTokens?) {
         if (tokens == null) { prefs.edit().remove("v").apply(); return }
-        val json = SaolaValue.Obj(buildMap { put("access", SaolaValue.Str(tokens.access)); tokens.refresh?.let { put("refresh", SaolaValue.Str(it)) } }).toJson()
+        val json = SaolaValue.Obj(buildMap {
+            put("access", SaolaValue.Str(tokens.access))
+            tokens.refresh?.let { put("refresh", SaolaValue.Str(it)) }
+            tokens.expiresAt?.let { put("expires_at", SaolaValue.Num(it)) }
+        }).toJson()
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         prefs.edit().putString("v", Base64.encodeToString(c.iv + c.doFinal(json.toByteArray()), Base64.NO_WRAP)).apply()
     }
@@ -160,37 +461,170 @@ class SaolaKeystoreStore(context: Context) : SaolaTokenStore {
     private companion object { const val ALIAS = "saola.tokens.v1" }
 }
 
-/**
- * Đăng nhập Bearer (bản app của `sao-dist` đặt `auth.mode: 'bearer'`): không cookie/CSRF.
- * Token chỉ gửi tới `SaolaRoutes.apiURL`, không bao giờ tới origin khác.
- */
+data class SaolaAuthChange(
+    val guardName: String,
+    val user: SaolaValue,
+    val previousUser: SaolaValue,
+    val source: Source,
+) {
+    enum class Source { LOGIN, LOGOUT, SYNC }
+}
+
+enum class SaolaAuthEvent { LOGIN, LOGOUT, CHANGE }
+
+class SaolaAuthGuard internal constructor(private val guardName: String? = null) {
+    fun user(): SaolaValue = SaolaAuth.user(guardName)
+    fun check(): Boolean = SaolaAuth.check(guardName)
+    fun guest(): Boolean = SaolaAuth.guest(guardName)
+    fun id(): SaolaValue = SaolaAuth.id(guardName)
+    fun login(user: SaolaValue): SaolaAuthGuard { SaolaAuth.login(user, guardName); return this }
+    fun logout(): SaolaAuthGuard { SaolaAuth.logout(guardName); return this }
+    fun setUser(user: SaolaValue, source: SaolaAuthChange.Source = SaolaAuthChange.Source.SYNC): SaolaAuthGuard {
+        SaolaAuth.setUser(user, source, guardName); return this
+    }
+    fun on(event: SaolaAuthEvent, cb: (SaolaAuthChange) -> Unit): () -> Unit = SaolaAuth.on(event, guardName, cb)
+    fun subscribe(cb: (SaolaAuthChange) -> Unit): () -> Unit = on(SaolaAuthEvent.CHANGE, cb)
+}
+
 object SaolaAuth {
+    private const val SKEW_MS = 30_000.0
     @Volatile var store: SaolaTokenStore = SaolaMemoryStore()
 
     val isSignedIn: Boolean get() = store.load() != null
 
     class Failure(message: String) : Exception(message)
 
-    /** POST `api.auth.token.issue`; lưu cặp token. Ném `SaolaHttpFailure` khi sai thông tin (401/422). */
-    suspend fun signIn(email: String, password: String, deviceName: String = "android") {
-        val body = SaolaValue.Obj(mapOf("email" to SaolaValue.Str(email), "password" to SaolaValue.Str(password), "device_name" to SaolaValue.Str(deviceName)))
-        accept(SaolaHttp.send("POST", route("api.auth.token.issue"), body, bearer = false))
+    private class ListenerEntry(val guardName: String?, val event: SaolaAuthEvent, val cb: (SaolaAuthChange) -> Unit) {
+        val id: UUID = UUID.randomUUID()
     }
 
-    /** DELETE `api.auth.token.revoke` rồi xoá token cục bộ — xoá cục bộ dù mạng lỗi. */
+    private val stateLock = Any()
+    private var defaultGuardName = "web"
+    private var users = HashMap<String, SaolaValue>().apply { put("web", SaolaValue.Null) }
+    private var _revision = 0
+    private val listeners = ArrayList<ListenerEntry>()
+
+    val revision: Int get() = synchronized(stateLock) { _revision }
+
+    fun resetState() {
+        synchronized(stateLock) {
+            defaultGuardName = "web"
+            users = HashMap<String, SaolaValue>().apply { put("web", SaolaValue.Null) }
+            _revision = 0
+            listeners.clear()
+        }
+        store.save(null)
+        SaolaAppState.bumpAuth()
+    }
+
+    fun guard(name: String? = null): SaolaAuthGuard {
+        if (name == null) return SaolaAuthGuard(null)
+        if (name.trim().isEmpty()) throw Failure("An auth guard must have a name.")
+        return SaolaAuthGuard(name)
+    }
+
+    fun user(guard: String? = null): SaolaValue {
+        SaolaAppState.authRevision
+        return synchronized(stateLock) { users[guard ?: defaultGuardName] ?: SaolaValue.Null }
+    }
+
+    fun check(guard: String? = null): Boolean = user(guard) !is SaolaValue.Null
+    fun guest(guard: String? = null): Boolean = !check(guard)
+    fun id(guard: String? = null): SaolaValue {
+        val u = user(guard)
+        return if (u is SaolaValue.Null) SaolaValue.Null else u["id"]
+    }
+
+    fun login(user: SaolaValue, guard: String? = null) = setUser(user, SaolaAuthChange.Source.LOGIN, guard)
+    fun logout(guard: String? = null) = setUser(SaolaValue.Null, SaolaAuthChange.Source.LOGOUT, guard)
+
+    fun setUser(user: SaolaValue, source: SaolaAuthChange.Source = SaolaAuthChange.Source.SYNC, guard: String? = null) {
+        validateUser(user)
+        val (g, prev, changed) = synchronized(stateLock) {
+            val g = guard ?: defaultGuardName
+            val prev = users[g] ?: SaolaValue.Null
+            val diff = !sameUser(prev, user)
+            if (source != SaolaAuthChange.Source.SYNC || diff) _revision++
+            users[g] = user
+            Triple(g, prev, diff)
+        }
+        if (changed) {
+            SaolaAppState.bumpAuth()
+            emit(g, prev, user, source)
+        }
+    }
+
+    fun initialize(snapshot: SaolaValue) = applySnapshot(snapshot, silent = true, source = SaolaAuthChange.Source.SYNC)
+    fun sync(snapshot: SaolaValue, source: SaolaAuthChange.Source = SaolaAuthChange.Source.SYNC) = applySnapshot(snapshot, silent = false, source = source)
+
+    fun on(event: SaolaAuthEvent, guard: String? = null, cb: (SaolaAuthChange) -> Unit): () -> Unit {
+        val entry = ListenerEntry(guard, event, cb)
+        synchronized(stateLock) { listeners.add(entry) }
+        return { synchronized(stateLock) { listeners.removeAll { it.id == entry.id } } }
+    }
+
+    fun subscribe(cb: (SaolaAuthChange) -> Unit): () -> Unit = on(SaolaAuthEvent.CHANGE, null, cb)
+
+    suspend fun restore(): Boolean {
+        val tokens = store.load() ?: run {
+            if (check()) logout()
+            return false
+        }
+        if (needsProactiveRotation()) {
+            if (!refresh()) {
+                logout()
+                return false
+            }
+        }
+        val sessionUrl = SaolaRoutes.href("api.auth.session").ifEmpty {
+            if (SaolaRoutes.apiURL.isEmpty()) "" else SaolaRoutes.apiURL + "/api/auth/session"
+        }
+        if (sessionUrl.isEmpty()) return tokens.access.isNotEmpty()
+        return try {
+            val reply = SaolaHttp.request("GET", sessionUrl)
+            when {
+                isValidSnapshot(reply["auth"]) -> runCatching { sync(reply["auth"]) }
+                reply["user"] is SaolaValue.Obj -> runCatching { setUser(reply["user"], SaolaAuthChange.Source.SYNC) }
+            }
+            true
+        } catch (f: SaolaHttpFailure) {
+            if (f.status == 401) {
+                store.save(null)
+                logout()
+                false
+            } else {
+                store.load() != null
+            }
+        } catch (_: Exception) {
+            store.load() != null
+        }
+    }
+
+    suspend fun signIn(email: String, password: String, deviceName: String = "android") {
+        val body = SaolaValue.Obj(mapOf("email" to SaolaValue.Str(email), "password" to SaolaValue.Str(password), "device_name" to SaolaValue.Str(deviceName)))
+        val reply = SaolaHttp.send("POST", route("api.auth.token.issue"), body, bearer = false)
+        accept(reply, syncAuth = true)
+    }
+
     suspend fun signOut() {
         try {
             SaolaHttp.send("DELETE", route("api.auth.token.revoke"), SaolaValue.Null, bearer = true)
         } catch (_: Exception) {
         } finally {
             store.save(null)
+            logout()
         }
+    }
+
+    internal fun needsProactiveRotation(): Boolean {
+        val t = store.load() ?: return false
+        val exp = t.expiresAt ?: return false
+        return t.refresh != null && SaolaApp.clock() >= exp - SKEW_MS
     }
 
     private val lock = Mutex()
     private var inflight: CompletableDeferred<Boolean>? = null
 
-    /** Đổi refresh token lấy cặp mới (xoay vòng); nhiều request 401 đồng thời chỉ đổi một lần. `false` = phải đăng nhập lại. */
     internal suspend fun refresh(): Boolean {
         val mine = CompletableDeferred<Boolean>()
         val running = lock.withLock { inflight ?: run { inflight = mine; null } }
@@ -200,11 +634,13 @@ object SaolaAuth {
             val refresh = store.load()?.refresh
             if (refresh != null) {
                 try {
-                    accept(SaolaHttp.send("POST", route("api.auth.token.refresh"), SaolaValue.Obj(mapOf("refresh_token" to SaolaValue.Str(refresh))), bearer = false))
+                    accept(SaolaHttp.send("POST", route("api.auth.token.refresh"), SaolaValue.Obj(mapOf("refresh_token" to SaolaValue.Str(refresh))), bearer = false), syncAuth = false)
                     ok = true
                 } catch (f: SaolaHttpFailure) {
-                    // 401/409/422: refresh token bị thu hồi hoặc phát lại → đăng nhập lại
-                    if (f.status == 401 || f.status == 409 || f.status == 422) store.save(null)
+                    if (f.status == 401 || f.status == 409 || f.status == 422) {
+                        store.save(null)
+                        logout()
+                    }
                 } catch (_: Exception) {
                 }
             }
@@ -218,8 +654,104 @@ object SaolaAuth {
     internal fun route(name: String): String =
         SaolaRoutes.href(name).ifEmpty { throw Failure("route `$name` chưa đăng ký (SaolaGenerated.boot())") }
 
-    private fun accept(reply: SaolaValue) {
+    private fun accept(reply: SaolaValue, syncAuth: Boolean = false) {
         val access = (reply["token"] as? SaolaValue.Str)?.v ?: throw Failure("phản hồi đăng nhập thiếu `token`")
-        store.save(SaolaTokens(access, (reply["refresh_token"] as? SaolaValue.Str)?.v))
+        val refresh = (reply["refresh_token"] as? SaolaValue.Str)?.v
+        val expiresAt: Double? = when {
+            reply["expires_in"] is SaolaValue.Num && (reply["expires_in"] as SaolaValue.Num).v.isFinite() ->
+                SaolaApp.clock() + (reply["expires_in"] as SaolaValue.Num).v * 1000.0
+            reply["expires_at"] is SaolaValue.Num && (reply["expires_at"] as SaolaValue.Num).v.isFinite() -> {
+                val at = (reply["expires_at"] as SaolaValue.Num).v
+                if (at < 1e12) at * 1000.0 else at
+            }
+            else -> null
+        }
+        store.save(SaolaTokens(access, refresh, expiresAt))
+        if (syncAuth) {
+            if (isValidSnapshot(reply["auth"])) runCatching { sync(reply["auth"], SaolaAuthChange.Source.LOGIN) }
+            else if (reply["user"] is SaolaValue.Obj) runCatching { login(reply["user"]) }
+        }
+    }
+
+    internal fun isValidSnapshot(snapshot: SaolaValue): Boolean {
+        val root = snapshot as? SaolaValue.Obj ?: return false
+        val ver = (root.v["version"] as? SaolaValue.Num)?.v
+        val defGuard = (root.v["defaultGuard"] as? SaolaValue.Str)?.v
+        val guardsObj = root.v["guards"] as? SaolaValue.Obj
+        if (ver != 1.0 || defGuard.isNullOrEmpty() || guardsObj == null || !guardsObj.v.containsKey(defGuard)) return false
+        return guardsObj.orderedEntries().all { (_, gVal) ->
+            val gObj = gVal as? SaolaValue.Obj ?: return@all false
+            if (!gObj.v.containsKey("user")) return@all false
+            runCatching { validateUser(gObj.v["user"]!!) }.isSuccess
+        }
+    }
+
+    private fun validateUser(user: SaolaValue) {
+        if (user is SaolaValue.Null) return
+        val o = user as? SaolaValue.Obj ?: throw Failure("An authenticated user must have an id.")
+        val id = o.v["id"]
+        val valid = id is SaolaValue.Str || (id is SaolaValue.Num && id.v.isFinite())
+        if (!valid) throw Failure("An authenticated user must have an id.")
+    }
+
+    private fun sameUser(a: SaolaValue, b: SaolaValue): Boolean = JS.jsonEncode(a) == JS.jsonEncode(b)
+
+    private fun applySnapshot(snapshot: SaolaValue, silent: Boolean, source: SaolaAuthChange.Source) {
+        val root = snapshot as? SaolaValue.Obj ?: throw Failure("Invalid auth snapshot.")
+        val ver = (root.v["version"] as? SaolaValue.Num)?.v
+        val defGuard = (root.v["defaultGuard"] as? SaolaValue.Str)?.v
+        val guardsObj = root.v["guards"] as? SaolaValue.Obj
+        if (ver != 1.0 || defGuard.isNullOrEmpty() || guardsObj == null || !guardsObj.v.containsKey(defGuard)) {
+            throw Failure("Invalid auth snapshot.")
+        }
+        val nextUsers = HashMap<String, SaolaValue>()
+        for ((name, gVal) in guardsObj.orderedEntries()) {
+            val gObj = gVal as? SaolaValue.Obj ?: throw Failure("Invalid auth snapshot.")
+            if (!gObj.v.containsKey("user")) throw Failure("Invalid auth snapshot.")
+            val u = gObj.v["user"]!!
+            validateUser(u)
+            nextUsers[name] = u
+        }
+        val (prevUsers, prevDefault, anyChange) = synchronized(stateLock) {
+            val pU = users
+            val pD = defaultGuardName
+            users = nextUsers
+            defaultGuardName = defGuard
+            val keys = pU.keys + nextUsers.keys
+            val diff = pD != defGuard || keys.any { !sameUser(pU[it] ?: SaolaValue.Null, nextUsers[it] ?: SaolaValue.Null) }
+            if (source != SaolaAuthChange.Source.SYNC || diff) _revision++
+            Triple(pU, pD, diff)
+        }
+        if (anyChange) SaolaAppState.bumpAuth()
+        if (!silent) {
+            val keys = prevUsers.keys + nextUsers.keys
+            for (name in keys) {
+                val p = prevUsers[name] ?: SaolaValue.Null
+                val n = nextUsers[name] ?: SaolaValue.Null
+                if (!sameUser(p, n)) emit(name, p, n, source)
+            }
+            if (prevDefault != defGuard && sameUser(prevUsers[defGuard] ?: SaolaValue.Null, nextUsers[defGuard] ?: SaolaValue.Null)) {
+                emit(defGuard, prevUsers[prevDefault] ?: SaolaValue.Null, nextUsers[defGuard] ?: SaolaValue.Null, source)
+            }
+        }
+    }
+
+    private fun emit(guardName: String, previous: SaolaValue, current: SaolaValue, source: SaolaAuthChange.Source) {
+        val change = SaolaAuthChange(guardName, current, previous, source)
+        val prevId = if (previous is SaolaValue.Null) SaolaValue.Null else previous["id"]
+        val currId = if (current is SaolaValue.Null) SaolaValue.Null else current["id"]
+        val idChanged = prevId != currId
+        val events = ArrayList<SaolaAuthEvent>()
+        if (idChanged && previous !is SaolaValue.Null) events.add(SaolaAuthEvent.LOGOUT)
+        if (idChanged && current !is SaolaValue.Null) events.add(SaolaAuthEvent.LOGIN)
+        events.add(SaolaAuthEvent.CHANGE)
+        val snap = synchronized(stateLock) { listeners.toList() }
+        for (ev in events) {
+            for (l in snap) {
+                if (l.event != ev || (l.guardName != null && l.guardName != guardName)) continue
+                val still = synchronized(stateLock) { listeners.any { it.id == l.id } }
+                if (still) l.cb(change)
+            }
+        }
     }
 }

@@ -1,0 +1,298 @@
+{
+  "config": {
+    "scope": "web",
+    "locale": "en",
+    "fallbackLocale": "en",
+    "messages": {
+      "en": {
+        "json": {
+          "Welcome": "Welcome, :name!",
+          "Hello :Name": "Hi :NAME, :name, :Name",
+          "Key with :id and :identifier": "ID=:id, Full=:identifier",
+          "NoRecurse": "Hello :name!",
+          "Fallback only": "Only in EN",
+          "Items": "{0} none|{1,2} a couple|[3,19] several|[20,*] many",
+          "Apples": "one apple|:count apples",
+          "OnlyNegative": "[*,0] non-positive|[1,*] positive"
+        },
+        "groups": {
+          "auth": {
+            "failed": "These credentials do not match our records.",
+            "throttle": "Too many login attempts. Please try again in :seconds seconds."
+          },
+          "messages": {
+            "errors": {
+              "required": "The :attribute field is required."
+            }
+          },
+          "pkg::group": {
+            "item": "Package item :name"
+          },
+          "a": {
+            "x": "From a",
+            "b": {
+              "y": "From a.b nested"
+            }
+          },
+          "a.b": {
+            "z": "From a.b exact"
+          }
+        }
+      },
+      "vi": {
+        "json": {
+          "Welcome": "Xin chào, :name!",
+          "Apples": "một quả|:count quả",
+          "Items": "{0} không có|[1,5] vài mục|nhiều mục"
+        },
+        "groups": {
+          "auth": {
+            "failed": "Thông tin đăng nhập không đúng."
+          }
+        }
+      }
+    },
+    "catalogs": {
+      "en": {
+        "scope": "web",
+        "revision": 1,
+        "messages": {
+          "nav": {
+            "home": "Home",
+            "user": {
+              "profile": "Profile of :name"
+            }
+          },
+          "onlyEn": "EN catalog text"
+        }
+      },
+      "vi": {
+        "scope": "web",
+        "revision": 2,
+        "messages": {
+          "nav": {
+            "home": "Trang chủ",
+            "user": {
+              "profile": "Hồ sơ của :name"
+            }
+          }
+        }
+      }
+    }
+  },
+  "vectors": [
+    {
+      "name": "trans_json_interp",
+      "out": "Welcome, an!"
+    },
+    {
+      "name": "trans_case_variants",
+      "out": "Hi BÌNH, bình, Bình"
+    },
+    {
+      "name": "trans_longest_key_first",
+      "out": "ID=7, Full=ABC"
+    },
+    {
+      "name": "trans_no_recursive_interp",
+      "out": "Hello :other!"
+    },
+    {
+      "name": "trans_numeric_bool_replace",
+      "out": "Too many login attempts. Please try again in 30 seconds."
+    },
+    {
+      "name": "trans_group_dot",
+      "out": "These credentials do not match our records."
+    },
+    {
+      "name": "trans_nested_group",
+      "out": "The email field is required."
+    },
+    {
+      "name": "trans_pkg_namespace",
+      "out": "Package item Saola"
+    },
+    {
+      "name": "trans_longest_group_prefix",
+      "out": [
+        "From a",
+        "a.b.y",
+        "From a.b exact"
+      ]
+    },
+    {
+      "name": "trans_locale_override_and_fallback",
+      "out": [
+        "Xin chào, Minh!",
+        "Only in EN",
+        "missing.key"
+      ]
+    },
+    {
+      "name": "helper_trans_aliases",
+      "out": [
+        "Welcome, An!",
+        "These credentials do not match our records.",
+        "Xin chào, An!"
+      ]
+    },
+    {
+      "name": "choice_exact_and_ranges_en",
+      "out": [
+        "none",
+        "a couple",
+        "a couple",
+        "several",
+        "many",
+        "many"
+      ]
+    },
+    {
+      "name": "choice_negative_range",
+      "out": [
+        "non-positive",
+        "non-positive",
+        "positive"
+      ]
+    },
+    {
+      "name": "choice_plural_en",
+      "out": [
+        "0 apples",
+        "one apple",
+        "2 apples",
+        "5 apples"
+      ]
+    },
+    {
+      "name": "choice_plural_vi",
+      "out": [
+        "một quả",
+        "một quả",
+        "một quả",
+        "không có",
+        "vài mục",
+        "nhiều mục"
+      ]
+    },
+    {
+      "name": "helper_choice_aliases",
+      "out": [
+        "3 apples",
+        "a couple"
+      ]
+    },
+    {
+      "name": "text_catalog_lookup",
+      "out": [
+        "Home",
+        "Profile of Lan",
+        "Trang chủ",
+        "EN catalog text",
+        "Default Value",
+        "missing.path"
+      ]
+    },
+    {
+      "name": "helper_text_shorthand",
+      "out": [
+        "Home",
+        "Fallback label",
+        "Profile of Hoa",
+        "Default Hoa"
+      ]
+    },
+    {
+      "name": "held_format",
+      "out": [
+        "web;en=1;vi=2",
+        ""
+      ]
+    },
+    {
+      "name": "install_upgrade_and_downgrade",
+      "out": {
+        "down": false,
+        "same": true,
+        "up": true,
+        "viOldRemoved": "Home v5",
+        "viNew": "Mới",
+        "enNew": "Home v5",
+        "held": "web;en=5;vi=2"
+      }
+    },
+    {
+      "name": "refresh_replaces_and_updates_fallback",
+      "out": {
+        "fallback": "vi",
+        "viHome": "Trang chủ mới",
+        "held": "web;en=1;vi=3"
+      }
+    },
+    {
+      "name": "set_locale_behavior",
+      "out": {
+        "same": false,
+        "changed": true,
+        "locale": "vi",
+        "welcome": "Xin chào, Tâm!"
+      }
+    },
+    {
+      "name": "err_scope_mismatch_install",
+      "throws": true,
+      "message": "Language snapshot scope differs from the active catalog"
+    },
+    {
+      "name": "err_scope_mismatch_refresh",
+      "throws": true,
+      "message": "Language snapshot scope differs from the active catalog"
+    },
+    {
+      "name": "err_invalid_revision_neg",
+      "throws": true,
+      "message": "Invalid language revision"
+    },
+    {
+      "name": "err_invalid_revision_float",
+      "throws": true,
+      "message": "Invalid language revision"
+    },
+    {
+      "name": "err_invalid_key_dot",
+      "throws": true,
+      "message": "Invalid language key"
+    },
+    {
+      "name": "err_invalid_key_space",
+      "throws": true,
+      "message": "Invalid language key"
+    },
+    {
+      "name": "err_invalid_key_proto",
+      "throws": true,
+      "message": "Invalid language key"
+    },
+    {
+      "name": "err_invalid_key_constructor",
+      "throws": true,
+      "message": "Invalid language key"
+    },
+    {
+      "name": "err_invalid_tree_array",
+      "throws": true,
+      "message": "Invalid language tree"
+    },
+    {
+      "name": "err_depth_exceeds_32",
+      "throws": true,
+      "message": "Invalid language tree"
+    },
+    {
+      "name": "err_unloaded_locale",
+      "throws": true,
+      "message": "Locale is not loaded: fr"
+    }
+  ]
+}

@@ -22,13 +22,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.UUID
 
 /** Màu sRGB theo thang CSS (0–255) và alpha 0–1; compiler sinh từ `#rrggbb`, `rgb()`, `color-mix()`… */
 fun sao(r: Int, g: Int, b: Int, a: Double = 1.0): Color = Color(r / 255f, g / 255f, b / 255f, a.toFloat())
@@ -46,8 +51,6 @@ fun SaolaTheme(content: @Composable () -> Unit) {
 
 /**
  * Layout hệ thống `_native.shell`: cuộn + vùng an toàn + nền phủ cả màn hình.
- * `padded = false` khi dự án có CSS riêng (lề, nền, cỡ chữ do CSS quyết định); `background` là nền của `html`/`body`.
- * Chữ gốc theo CSS: 16px, dòng theo font, không giãn chữ (khác mặc định của Material).
  */
 @Composable
 fun SaolaShell(title: String = "", padded: Boolean = true, background: Color? = null, content: @Composable ColumnScope.() -> Unit) {
@@ -76,26 +79,123 @@ fun SaolaShell(title: String = "", padded: Boolean = true, background: Color? = 
 
 // ───── điều hướng ─────
 
-/** Một màn hình trong ngăn xếp: tên route (`web.todos`) và tham số đường dẫn. */
-data class SaolaRoute(val name: String, val params: Map<String, String> = emptyMap())
+/** Một màn hình trong ngăn xếp: tên route (`web.todos`), tham số đường dẫn, query và fragment. */
+data class SaolaRoute(
+    val name: String,
+    val params: Map<String, String> = emptyMap(),
+    val query: Map<String, String> = emptyMap(),
+    val path: String = "",
+    val fragment: String = "",
+) {
+    fun toSaolaValue(): SaolaValue {
+        val p = LinkedHashMap<String, SaolaValue>()
+        for (k in params.keys.sorted()) p[k] = SaolaValue.Str(params[k]!!)
+        val q = LinkedHashMap<String, SaolaValue>()
+        for (k in query.keys.sorted()) q[k] = SaolaValue.Str(query[k]!!)
+        return SaolaValue.obj(
+            "name" to SaolaValue.Str(name),
+            "path" to SaolaValue.Str(path),
+            "params" to SaolaValue.Obj(p),
+            "query" to SaolaValue.Obj(q),
+            "fragment" to SaolaValue.Str(fragment),
+        )
+    }
+}
 
-/** `App.Router.go(tên, params)` / `App.Router.back()` của script. Một ngăn xếp cho cả ứng dụng. */
+/** `App.Router` cho native (`go`, `navigate`, `replace`, `back`, `beforeEach`, `afterEach`, `currentRoute`). */
 object SaolaRouter {
     val path = mutableStateListOf<SaolaRoute>()
+    var currentRoute by mutableStateOf<SaolaRoute?>(null)
+        private set
 
-    fun go(name: String, params: SaolaValue = SaolaValue.Null) {
-        val flat = HashMap<String, String>()
-        if (params is SaolaValue.Obj) for ((k, v) in params.v) flat[k] = saolaText(v)
-        path.add(SaolaRoute(name, flat))
+    private var initialRoute: SaolaRoute? = null
+    private val beforeGuards = ArrayList<Pair<UUID, (SaolaRoute, SaolaRoute?) -> Boolean>>()
+    private val afterHooks = ArrayList<Pair<UUID, (SaolaRoute, SaolaRoute?) -> Unit>>()
+
+    fun setInitial(name: String) {
+        val r = SaolaRoute(name, path = SaolaRoutes.href(name))
+        initialRoute = r
+        if (path.isEmpty()) currentRoute = r
     }
 
-    fun back() { if (path.isNotEmpty()) path.removeAt(path.lastIndex) }
+    fun beforeEach(guard: (SaolaRoute, SaolaRoute?) -> Boolean): () -> Unit {
+        val id = UUID.randomUUID()
+        beforeGuards.add(id to guard)
+        return { beforeGuards.removeAll { it.first == id } }
+    }
+
+    fun afterEach(hook: (SaolaRoute, SaolaRoute?) -> Unit): () -> Unit {
+        val id = UUID.randomUUID()
+        afterHooks.add(id to hook)
+        return { afterHooks.removeAll { it.first == id } }
+    }
+
+    fun go(name: String, params: SaolaValue = SaolaValue.Null) {
+        val route = resolveRoute(name, params, allowPathMatch = false)
+        val prev = currentRoute ?: initialRoute
+        for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
+        path.add(route)
+        currentRoute = route
+        for ((_, h) in afterHooks.toList()) h(route, prev)
+    }
+
+    fun navigate(target: String, params: SaolaValue = SaolaValue.Null) {
+        val route = resolveRoute(target, params, allowPathMatch = true)
+        val prev = currentRoute ?: initialRoute
+        for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
+        path.add(route)
+        currentRoute = route
+        for ((_, h) in afterHooks.toList()) h(route, prev)
+    }
+
+    fun replace(target: String, params: SaolaValue = SaolaValue.Null) {
+        val route = resolveRoute(target, params, allowPathMatch = true)
+        val prev = currentRoute ?: initialRoute
+        for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
+        if (path.isEmpty()) initialRoute = route else path[path.lastIndex] = route
+        currentRoute = route
+        for ((_, h) in afterHooks.toList()) h(route, prev)
+    }
+
+    fun back() {
+        if (path.isEmpty()) return
+        val prev = path.removeAt(path.lastIndex)
+        val next = path.lastOrNull() ?: initialRoute
+        currentRoute = next
+        if (next != null) for ((_, h) in afterHooks.toList()) h(next, prev)
+    }
+
+    fun currentRouteValue(): SaolaValue = (currentRoute ?: initialRoute)?.toSaolaValue() ?: SaolaValue.Null
+
+    fun reset() {
+        path.clear()
+        initialRoute = null
+        currentRoute = null
+        beforeGuards.clear()
+        afterHooks.clear()
+    }
+
+    private fun resolveRoute(target: String, params: SaolaValue, allowPathMatch: Boolean): SaolaRoute {
+        if (allowPathMatch && (target.startsWith("/") || target.startsWith("http://") || target.startsWith("https://"))) {
+            SaolaRoutes.match(target)?.let { return it }
+        }
+        val flat = HashMap<String, String>()
+        if (params is SaolaValue.Obj) for ((k, v) in params.orderedEntries()) if (v !is SaolaValue.Null) flat[k] = saolaText(v)
+        val resolvedPath = SaolaRoutes.href(target, params)
+        if (allowPathMatch && resolvedPath.isEmpty()) {
+            SaolaRoutes.match(target)?.let { return it }
+        }
+        return SaolaRoute(target, params = flat, path = resolvedPath)
+    }
 }
 
 /** Gốc ứng dụng: hiện route trên cùng của `SaolaRouter` (mặc định `initial`), nút Back của hệ thống đóng màn trên cùng. */
 @Composable
 fun SaolaRoot(initial: String, screen: @Composable (SaolaRoute) -> Unit) {
-    val top = SaolaRouter.path.lastOrNull() ?: SaolaRoute(initial)
+    SaolaAppState.authRevision
+    SaolaAppState.localeRevision
+    if (SaolaRouter.currentRoute == null) SaolaRouter.setInitial(initial)
+    val top = SaolaRouter.path.lastOrNull() ?: SaolaRouter.currentRoute ?: SaolaRoute(initial, path = SaolaRoutes.href(initial))
     BackHandler(enabled = SaolaRouter.path.isNotEmpty()) { SaolaRouter.back() }
-    screen(top)
+    key(top.name, top.path) { screen(top) }
 }

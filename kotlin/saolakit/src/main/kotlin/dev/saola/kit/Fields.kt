@@ -59,15 +59,24 @@ fun SaolaTextField(
     placeholder: String = "",
     placeholderColor: Color = Color.Unspecified,
     password: Boolean = false,
+    inputType: String = "text",
     plain: Boolean = false,
     enabled: Boolean = true,
     textStyle: TextStyle = TextStyle.Default,
     onSubmit: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val keyboard = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
+    val isPassword = password || inputType == "password"
+    val keyboard = when {
+        isPassword -> KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
+        inputType == "email" -> KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
+        inputType == "url" -> KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
+        inputType == "number" -> KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
+        inputType == "tel" -> KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
+        else -> KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
+    }
     val actions = KeyboardActions(onDone = { onSubmit?.invoke() })
-    val visual = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None
+    val visual = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None
     if (!plain) {
         OutlinedTextField(
             value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
@@ -84,7 +93,7 @@ fun SaolaTextField(
         cursorBrush = SolidColor(color), visualTransformation = visual, keyboardOptions = keyboard, keyboardActions = actions,
         modifier = modifier,
         decorationBox = { inner ->
-            Box(contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
                 if (value.isEmpty() && placeholder.isNotEmpty()) {
                     Text(placeholder, color = if (placeholderColor != Color.Unspecified) placeholderColor else color.copy(alpha = 0.5f), style = LocalTextStyle.current.merge(textStyle).copy(color = Color.Unspecified))
                 }

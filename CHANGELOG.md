@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+- SaolaKit, the runtime that `rust-saoc native-build` targets, ships in this repository for both platforms: `swift/` (Swift package, SwiftUI) and `kotlin/saolakit` (Android library, Jetpack Compose). Not part of the crate; the Rust Tauri commands are unchanged.
+- Both sides carry the same pieces: `SaolaValue`, root view and router with the generated routes table, `SaolaHttpService` with Bearer auth (Keychain on Apple, Keystore on Android) and guard objects (`user`, `check`, `guest`, `id`), `SaolaLive` server-sent events that reconnect and follow the app lifecycle, `App` services (`Event`, `Store`, `Storage`, `I18n`) and the `Helper` functions translated scripts call (strings, arrays, math, dates, HTML, types).
+- `spec/vectors` holds expected results generated from the real web client (`scripts/vectors.sh`); Swift and Kotlin tests run the same vectors so the three runtimes agree.
+
 ## 0.1.1
 - The key rule (`saola.` prefix, at most 64 characters) is one function with its own test that runs on every platform, and a rejected key now says why.
 - README: install with `cargo add saola-native` (it is on crates.io), the Rust 1.99 requirement and the `tauri init` `rust-version` pin, what was verified (macOS, iOS Simulator, Android emulator) and what was not (physical Android, token across an Android restart, Windows, Linux), how to run the tests.

@@ -1,29 +1,27 @@
 package dev.saola.kit
 
+import kotlin.math.ceil
+import kotlin.math.floor
+
 // Hàm trợ giúp mà mã sinh ra gọi; nghĩa khớp JS và khớp bản Swift (`SaolaKit` iOS): cùng tên, cùng kết quả.
 
-fun saolaTruthy(v: SaolaValue): Boolean = when (v) {
-    is SaolaValue.Null -> false
-    is SaolaValue.Bool -> v.v
-    is SaolaValue.Num -> v.v != 0.0 && !v.v.isNaN()
-    is SaolaValue.Str -> v.v.isNotEmpty()
-    is SaolaValue.Arr, is SaolaValue.Obj -> true
-}
+fun saolaTruthy(v: SaolaValue): Boolean = JS.truthy(v)
 fun saolaTruthy(v: Boolean): Boolean = v
 fun saolaTruthy(v: String): Boolean = v.isNotEmpty()
 fun saolaTruthy(v: Double): Boolean = v != 0.0 && !v.isNaN()
 
-/** Chữ in ra của `{{ x }}`: số nguyên không có `.0`, `null` là rỗng, mảng/đối tượng là JSON. */
+/** Chữ in ra của `{{ x }}`: số theo `Number::toString` của JS, `null` là rỗng, mảng/đối tượng là JSON. */
 fun saolaText(v: SaolaValue): String = when (v) {
     is SaolaValue.Null -> ""
-    is SaolaValue.Bool -> v.v.toString()
-    is SaolaValue.Num -> saolaText(v.v)
+    is SaolaValue.Bool -> if (v.v) "true" else "false"
+    is SaolaValue.Num -> JS.numToString(v.v)
     is SaolaValue.Str -> v.v
-    is SaolaValue.Arr, is SaolaValue.Obj -> v.toJson()
+    is SaolaValue.Arr, is SaolaValue.Obj -> JS.jsonEncode(v)
+    is SaolaValue.Fn -> ""
 }
 fun saolaText(v: String): String = v
-fun saolaText(v: Boolean): String = v.toString()
-fun saolaText(v: Double): String = if (v == Math.rint(v) && Math.abs(v) < 1e15) v.toLong().toString() else v.toString()
+fun saolaText(v: Boolean): String = if (v) "true" else "false"
+fun saolaText(v: Double): String = JS.numToString(v)
 
 fun saolaLength(v: SaolaValue): Double = when (v) {
     is SaolaValue.Arr -> v.v.size.toDouble()
@@ -34,7 +32,7 @@ fun saolaLength(v: SaolaValue): Double = when (v) {
 fun saolaLength(v: String): Double = v.length.toDouble()
 
 /** `a ?? b`: chỉ `null` mới rơi sang `b`. */
-fun saolaOr(a: SaolaValue, b: SaolaValue): SaolaValue = if (a == SaolaValue.Null) b else a
+fun saolaOr(a: SaolaValue, b: SaolaValue): SaolaValue = if (a is SaolaValue.Null) b else a
 
 fun saolaIncludes(a: SaolaValue, x: SaolaValue): Boolean = when (a) {
     is SaolaValue.Arr -> a.v.contains(x)
@@ -43,7 +41,7 @@ fun saolaIncludes(a: SaolaValue, x: SaolaValue): Boolean = when (a) {
 }
 fun saolaIncludes(a: String, x: String): Boolean = a.contains(x)
 
-fun saolaTrim(v: String): String = v.trim()
+fun saolaTrim(v: String): String = JS.trim(v)
 
 /** Khoá của `#key` (số hoặc chuỗi) thành chuỗi. */
 fun saolaKey(v: SaolaValue): String = saolaText(v)
@@ -57,19 +55,13 @@ fun saolaSome(v: SaolaValue, f: (SaolaValue) -> Boolean): Boolean = saolaItems(v
 fun saolaEvery(v: SaolaValue, f: (SaolaValue) -> Boolean): Boolean = saolaItems(v).all(f)
 
 /** `Number(x)`: chuỗi không đọc được thành số là `NaN` như JS. */
-fun saolaNumber(v: SaolaValue): Double = when (v) {
-    is SaolaValue.Num -> v.v
-    is SaolaValue.Bool -> if (v.v) 1.0 else 0.0
-    is SaolaValue.Null -> 0.0
-    is SaolaValue.Str -> saolaTrim(v.v).let { if (it.isEmpty()) 0.0 else it.toDoubleOrNull() ?: Double.NaN }
-    is SaolaValue.Arr, is SaolaValue.Obj -> Double.NaN
-}
+fun saolaNumber(v: SaolaValue): Double = JS.num(v)
 
 /** `@for(i = a; i < b; i++)`: các số nguyên trong [a, b) hoặc [a, b] khi `inclusive`. */
 fun saolaRange(a: Double, b: Double, inclusive: Boolean = false): List<Int> {
-    val lo = Math.ceil(a).toInt()
-    val hi = Math.floor(b).toInt()
-    val top = if (inclusive) hi else if (b == Math.floor(b)) hi - 1 else hi
+    val lo = ceil(a).toInt()
+    val hi = floor(b).toInt()
+    val top = if (inclusive) hi else if (b == floor(b)) hi - 1 else hi
     return if (lo <= top) (lo..top).toList() else emptyList()
 }
 

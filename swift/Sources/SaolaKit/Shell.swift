@@ -5,42 +5,75 @@ import SwiftUI
 public struct NativeShell<Content: View>: View {
     private let title: String
     private let padded: Bool
+    private let scrollable: Bool
     private let background: Color?
     private let content: Content
     @Environment(\.saolaInsideRoot) private var insideRoot
+    @Environment(\.colorScheme) private var colorScheme
 
     /// `padded: false` khi dự án có CSS riêng (lề, nền, cỡ chữ do CSS quyết định); `background` là nền của `html`/`body`, phủ cả màn hình.
-    public init(title: String = "", padded: Bool = true, background: Color? = nil, @ViewBuilder content: () -> Content) {
+    public init(
+        title: String = "",
+        padded: Bool = true,
+        scrollable: Bool = true,
+        background: Color? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.padded = padded
+        self.scrollable = scrollable
         self.background = background
         self.content = content()
     }
 
     public var body: some View {
         if insideRoot {
-            scroll
+            shellBody
         } else {
-            NavigationStack { scroll }
+            NavigationStack { shellBody }
         }
     }
 
-    private var scroll: some View {
-        ScrollView {
-            if padded {
-                content
-                    .padding(24)
-                    .frame(maxWidth: 620, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-            } else {
-                content.frame(maxWidth: .infinity, alignment: .leading)
-            }
+    @ViewBuilder
+    private var innerContent: some View {
+        if padded {
+            content
+                .padding(24)
+                .frame(maxWidth: 620, alignment: .leading)
+                .frame(maxWidth: .infinity)
+        } else {
+            content.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background((background ?? Color.clear).ignoresSafeArea())
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(padded ? .automatic : .hidden, for: .navigationBar)
-        #endif
-        .navigationTitle(title)
+    }
+
+    @ViewBuilder
+    private var container: some View {
+        if scrollable {
+            ScrollView {
+                innerContent
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        } else {
+            innerContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    @ViewBuilder
+    private var shellBody: some View {
+        let base = container
+            .background((background ?? Color.clear).ignoresSafeArea())
+            .preferredColorScheme(nil)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(padded ? .automatic : .hidden, for: .navigationBar)
+            .toolbarColorScheme(colorScheme, for: .navigationBar)
+            #endif
+        if title.isEmpty {
+            base
+        } else {
+            base.navigationTitle(title)
+        }
     }
 }
