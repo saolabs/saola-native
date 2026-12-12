@@ -1,18 +1,28 @@
 [package]
 name = "saola-native"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
 repository = "https://github.com/saolabs/saola-native"
 readme = "README.md"
-description = "Saola for Tauri apps: login tokens in the OS keychain (macOS, iOS, Windows, Linux) and the Android Keystore"
-keywords = ["saola", "tauri", "keychain", "keystore", "auth"]
-categories = ["os", "authentication"]
+description = "Native side of Saola apps: login tokens in the OS keychain for Tauri, and the GTK 4 / WinUI 3 runtime of native desktop apps"
+keywords = ["saola", "tauri", "keychain", "gtk4", "winui"]
+categories = ["os", "authentication", "gui"]
 include = ["/src/**", "/Cargo.toml", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
+[features]
+default = ["tauri"]
+# Tauri commands over the OS keychain
+tauri = ["dep:tauri"]
+# runtime of native desktop apps; add `default-features = false` to leave Tauri out
+desktop = ["dep:serde_json", "dep:ureq", "dep:gtk", "dep:adw", "dep:async-channel", "dep:windows-reactor"]
+
 [dependencies]
-tauri = "2"
+tauri = { version = "2", optional = true }
+serde_json = { version = "1", optional = true }
+# native-tls = SChannel on Windows (no C to compile), OpenSSL on Linux
+ureq = { version = "3", default-features = false, features = ["native-tls"], optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
@@ -21,5 +31,11 @@ keyring = "3"
 android-keyring = "0.2"
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+windows-reactor = { version = "0.101", optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))'.dependencies]
+async-channel = { version = "2", optional = true }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"], optional = true }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"], optional = true }

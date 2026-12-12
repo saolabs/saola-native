@@ -1,4 +1,12 @@
-//! Saola for Tauri apps: the login tokens of a `@saolabs/client` bearer session live in the operating system's keychain
+//! The native side of Saola apps. Two features:
+//!
+//! - `tauri` (default): Tauri commands that keep login tokens in the OS keychain, described below.
+//! - `desktop`: SaolaKit, the runtime of native desktop apps (GTK 4 on Linux, WinUI 3 on Windows, no WebView), called by the
+//!   code `rust-saoc native-build --emit=rust` generates. The app shell renames this crate to `saolakit`.
+//!
+//! # Tauri
+//!
+//! The login tokens of a `@saolabs/client` bearer session live in the operating system's keychain
 //! (Keychain on macOS and iOS, Credential Manager on Windows, Secret Service on Linux, Android Keystore), never in
 //! script-readable storage. The page talks to three commands, `secure_get`, `secure_set` and `secure_delete`; the client's
 //! `KeychainTokenStorage` calls them when it finds `__TAURI_INTERNALS__`.
@@ -32,6 +40,7 @@ pub fn init() {
     store::android_ready();
 }
 
+#[cfg(feature = "tauri")]
 pub mod commands {
     use super::store;
     use tauri::AppHandle;
@@ -52,7 +61,13 @@ pub mod commands {
     }
 
 }
+#[cfg(feature = "tauri")]
 pub use commands::{secure_delete, secure_get, secure_set};
+
+#[cfg(feature = "desktop")]
+mod desktop;
+#[cfg(feature = "desktop")]
+pub use desktop::{App, Ctx, Handler, Node, Screen, Style, Value, app, js, json, node, report, run};
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android"))]
 mod store {

@@ -2,20 +2,28 @@
 //!
 //! Script chạy như trong JS: một lúc chỉ một hàm chạy ("gậy tiếp sức"), gậy được nhả khi chờ mạng. Nhờ vậy
 //! `if (busy) return; setBusy(true)` đúng như trên web mà thân hàm vẫn là mã Rust chặn, tuần tự.
-//! ponytail: token chỉ nằm trong RAM (`restore` chỉ đúng khi app chưa tắt); kho khoá OS qua `saola-native` khi cần.
+//!
+//! Đăng nhập sống qua lần tắt app: chỉ refresh token (kèm địa chỉ API đã cấp nó) nằm trong kho khoá của hệ điều hành,
+//! access token chỉ ở RAM. Không có kho khoá (Linux thiếu Secret Service) thì phiên chỉ sống trong lần chạy đó.
+//! Kho khoá có thể đứng chờ người dùng gõ mật khẩu, nên mọi lời gọi tới nó chạy trên một luồng riêng và chỉ được chờ có hạn.
+//! ponytail: hai bản app chạy song song dùng chung một refresh token; server sẽ thu hồi phiên nếu token cũ bị dùng lại.
 //! ponytail: `push`/`go` thay màn như `replace`, chưa có ngăn xếp quay lại.
 
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use crate::js;
 use crate::node::{Handler, Node};
+use crate::store;
+
+/// Khoá riêng, khác khoá của bản Tauri cùng app id (định dạng khác nhau).
+const KEY: &str = "saola.desktop";
 
 #[derive(Clone, Copy)]
 pub struct Screen {
@@ -47,7 +55,15 @@ struct Page {
 struct Tokens {
     access: String,
     refresh: String,
-    user: Value,
+}
+
+/// Việc cho luồng kho khoá: một luồng duy nhất nên thứ tự ghi/xoá được giữ.
+type Job = Box<dyn FnOnce() + Send>;
+
+fn keychain_thread() -> mpsc::Sender<Job> {
+    let (jobs, queue) = mpsc::channel::<Job>();
+    std::thread::spawn(move || queue.into_iter().for_each(|job| job()));
+    jobs
 }
 
 struct Core {
@@ -55,6 +71,9 @@ struct Core {
     api: String,
     page: Mutex<Option<Arc<Page>>>,
     tokens: Mutex<Option<Tokens>>,
+    /// Tách khỏi `tokens`: luồng vẽ đọc user, không được đứng chờ lượt đổi token.
+    user: Mutex<Value>,
+    keychain: mpsc::Sender<Job>,
     baton: (Mutex<bool>, Condvar),
     notify: Box<dyn Fn() + Send + Sync>,
     http: ureq::Agent,
@@ -99,6 +118,8 @@ pub fn start(app: App, notify: impl Fn() + Send + Sync + 'static) -> Ctx {
             .unwrap_or_else(|_| option_env!("SAOLA_BUILD_API_URL").unwrap_or(app.api_url).into()),
         page: Mutex::default(),
         tokens: Mutex::default(),
+        user: Mutex::default(),
+        keychain: keychain_thread(),
         baton: (Mutex::new(false), Condvar::new()),
         notify: Box::new(notify),
         http: agent(Some(Duration::from_secs(15))),
@@ -298,32 +319,79 @@ impl Ctx {
     }
 
     fn access(&self) -> Option<String> {
-        self.core.tokens.lock().unwrap().as_ref().map(|t| t.access.clone())
+        self.core.tokens.lock().unwrap().as_ref().map(|t| t.access.clone()).filter(|a| !a.is_empty())
+    }
+
+    /// Chạy `work` trên luồng kho khoá, chờ tối đa `patience`; quá hạn thì đi tiếp (việc vẫn nằm trong hàng).
+    fn keychain<T: Send + 'static>(&self, patience: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+        let (done, result) = mpsc::channel();
+        self.core.keychain.send(Box::new(move || drop(done.send(work())))).ok()?;
+        result.recv_timeout(patience).ok()
+    }
+
+    /// Ghi (hoặc xoá) refresh token trong kho khoá.
+    fn remember(&self, refresh: Option<&str>) {
+        let id = self.core.app.id;
+        let saved = refresh.map(|token| json!({ "api": self.core.api, "refresh": token }).to_string());
+        self.keychain(Duration::from_secs(3), move || {
+            let done = match saved {
+                Some(saved) => store::set(id, KEY, &saved),
+                None => store::delete(id, KEY),
+            };
+            if let Err(error) = done {
+                eprintln!("saola: kho khoá: {error}");
+            }
+        });
+    }
+
+    /// Refresh token đã lưu, chỉ khi nó do đúng máy chủ đang dùng cấp.
+    fn remembered(&self) -> Option<String> {
+        let id = self.core.app.id;
+        let text = self.keychain(Duration::from_secs(30), move || store::get(id, KEY))?.ok()??;
+        let saved: Value = serde_json::from_str(&text).ok()?;
+        saved["refresh"].as_str().filter(|_| saved["api"] == self.core.api.as_str()).map(str::to_owned)
     }
 
     pub fn auth_user(&self) -> Value {
-        self.core.tokens.lock().unwrap().as_ref().map_or(Value::Null, |t| t.user.clone())
+        self.core.user.lock().unwrap().clone()
     }
 
+    /// Còn đăng nhập không. Lần đầu sau khi mở app: đổi refresh token đã lưu lấy cặp mới (server cũng trả lại user).
     pub fn auth_restore(&self) -> Result<Value, Value> {
+        self.waiting(|| {
+            {
+                let mut tokens = self.core.tokens.lock().unwrap();
+                if tokens.is_none() {
+                    *tokens = self.remembered().map(|refresh| Tokens { access: String::new(), refresh });
+                }
+            }
+            if self.access().is_none() {
+                let _ = self.refresh("");
+                // không đổi được (mất mạng): coi như chưa đăng nhập, token đã lưu giữ cho lần sau
+                self.core.tokens.lock().unwrap().take_if(|t| t.access.is_empty());
+            }
+        });
         Ok(json!(self.access().is_some()))
     }
 
     pub fn auth_sign_in(&self, email: &Value, password: &Value) -> Result<Value, Value> {
         let body = json!({ "email": email, "password": password, "device_name": "desktop" });
         let data = self.request(&json!("POST"), &self.api_url("api.auth.token.issue"), &body)?["data"].take();
-        let auth = &data["auth"];
-        let user = auth["guards"][auth["defaultGuard"].as_str().unwrap_or_default()]["user"].clone();
+        let user = user_of(&data);
         let (Some(access), Some(refresh)) = (data["token"].as_str(), data["refresh_token"].as_str()) else {
             return Err(json!({ "message": "máy chủ không trả token" }));
         };
-        *self.core.tokens.lock().unwrap() = Some(Tokens { access: access.into(), refresh: refresh.into(), user: user.clone() });
+        *self.core.tokens.lock().unwrap() = Some(Tokens { access: access.into(), refresh: refresh.into() });
+        *self.core.user.lock().unwrap() = user.clone();
+        self.remember(Some(refresh));
         Ok(user)
     }
 
     pub fn auth_sign_out(&self) -> Result<Value, Value> {
         let _ = self.request(&json!("DELETE"), &self.api_url("api.auth.token.revoke"), &Value::Null);
         *self.core.tokens.lock().unwrap() = None;
+        *self.core.user.lock().unwrap() = Value::Null;
+        self.remember(None);
         (self.core.notify)();
         Ok(Value::Null)
     }
@@ -342,14 +410,89 @@ impl Ctx {
             (Some(access), Some(refresh)) if status == 200 => {
                 current.access = access.into();
                 current.refresh = refresh.into();
+                *self.core.user.lock().unwrap() = user_of(&data);
+                self.remember(Some(refresh));
                 Ok(())
             }
             _ => {
                 if status == 401 {
                     *tokens = None;
+                    *self.core.user.lock().unwrap() = Value::Null;
+                    self.remember(None);
                 }
                 Err(json!({ "status": status }))
             }
         }
+    }
+}
+
+/// User của guard mặc định trong phản hồi cấp/đổi token.
+fn user_of(data: &Value) -> Value {
+    let auth = &data["auth"];
+    auth["guards"][auth["defaultGuard"].as_str().unwrap_or_default()]["user"].clone()
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    /// Máy chủ giả: cấp token, và đổi token nếu đúng refresh token cuối cùng đã cấp.
+    fn server() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut issued = 0;
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.unwrap());
+                let (mut head, mut length) = (String::new(), 0);
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                    head.push_str(&line);
+                }
+                let mut body = vec![0; length];
+                std::io::Read::read_exact(&mut reader, &mut body).unwrap();
+                let body = String::from_utf8(body).unwrap();
+                let ok = head.starts_with("DELETE") || head.starts_with("POST /issue") || body.contains(&format!("\"r{issued}\""));
+                issued += u32::from(ok && head.starts_with("POST"));
+                let reply = json!({ "token": format!("a{issued}"), "refresh_token": format!("r{issued}"),
+                    "auth": { "defaultGuard": "web", "guards": { "web": { "user": { "name": "An" } } } } })
+                .to_string();
+                let status = if ok { "200 OK" } else { "401 Unauthorized" };
+                let _ = write!(reader.into_inner(), "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}", reply.len());
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_login_outlives_the_app_and_ends_at_sign_out() {
+        let app = App {
+            id: Box::leak(format!("org.saolabs.desktop-test.{}", std::process::id()).into_boxed_str()),
+            title: "",
+            api_url: Box::leak(server().into_boxed_str()),
+            routes: &[("api.auth.token.issue", "/issue"), ("api.auth.token.refresh", "/refresh"), ("api.auth.token.revoke", "/revoke")],
+            initial: "home",
+            screen: |_| Some(Screen { title: "", init: |_| {}, render: |_| unreachable!(), mounted: None, unmounted: None }),
+        };
+        let open = || start(app, || {});
+        assert_eq!(open().auth_restore().unwrap(), json!(false));
+        open().auth_sign_in(&json!("a@b.test"), &json!("secret")).unwrap();
+        // mở lại hai lần: lần sau phải dùng token mà lần trước vừa đổi
+        for _ in 0..2 {
+            let again = open();
+            assert_eq!(again.auth_restore().unwrap(), json!(true));
+            assert_eq!(again.auth_user()["name"], "An");
+        }
+        open().auth_sign_out().unwrap();
+        assert_eq!(open().auth_restore().unwrap(), json!(false));
     }
 }
