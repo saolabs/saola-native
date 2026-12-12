@@ -3,7 +3,13 @@
 name = "saolakit"
 version = "0.1.0"
 edition = "2024"
-publish = false
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/saolabs/saola-native"
+readme = "README.md"
+description = "Runtime for native Saola desktop apps: GTK 4 on Linux, WinUI 3 on Windows, driven by code that rust-saoc generates from .sao views"
+keywords = ["saola", "gtk4", "libadwaita", "winui", "gui"]
+categories = ["gui"]
 
 [dependencies]
 serde_json = "1"
