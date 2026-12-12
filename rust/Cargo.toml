@@ -1,0 +1,21 @@
+# SaolaKit cho desktop: runtime mà mã do `rust-saoc native-build --emit=rust` gọi tới.
+[package]
+name = "saolakit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = "1"
+# native-tls = SChannel trên Windows (không phải biên dịch C), OpenSSL trên Linux.
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-reactor = "0.101"
+
+[target.'cfg(not(windows))'.dependencies]
+async-channel = "2"
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+
+[workspace]

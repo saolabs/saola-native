@@ -1,0 +1,384 @@
+//! Dựng cây `Node` bằng GTK4/libadwaita: giữ widget cũ theo (key, loại), chỉ sửa chỗ khác.
+//! Bố cục (flex, gap, căn, max-width) thành thuộc tính widget; phần nhìn (màu, viền, padding…) đi thẳng vào CSS của GTK.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::{Align, Orientation, glib};
+
+use crate::app::{self, App, Ctx};
+use crate::node::{Handler, Look, Node};
+
+/// Reset kiểu mặc định của theme: mọi thứ nhìn thấy đến từ CSS của app.
+const BASE: &str = "
+headerbar { background: transparent; box-shadow: none; }
+button { background: none; border: none; box-shadow: none; padding: 0; min-height: 0; min-width: 0; font-weight: normal; }
+entry { background: none; border: none; box-shadow: none; min-height: 0; padding: 0; }
+";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Column,
+    Row,
+    Button,
+    Label,
+    Entry,
+    Password,
+}
+
+#[derive(Default)]
+struct Slot {
+    ctx: Option<Ctx>,
+    click: Option<Handler>,
+    bind: Option<&'static str>,
+}
+
+struct Live {
+    key: String,
+    kind: Kind,
+    /// Widget gắn vào cha (là `Clamp` khi có `max-width`).
+    widget: gtk::Widget,
+    /// Nơi chứa con.
+    inner: Option<gtk::Box>,
+    class: Option<String>,
+    slot: Rc<RefCell<Slot>>,
+    /// Đang ghi giá trị vào ô nhập: bỏ qua sự kiện `changed` do chính mình gây ra.
+    writing: Rc<Cell<bool>>,
+    children: Vec<Live>,
+}
+
+/// Điều cha quyết định cho con.
+#[derive(Clone, Copy)]
+struct Parent {
+    row: bool,
+    flex: bool,
+    align: &'static str,
+    text_align: &'static str,
+}
+
+struct Sheet {
+    dark: bool,
+    rules: Vec<(String, String)>,
+    dirty: bool,
+}
+
+impl Sheet {
+    /// `decoration` (gạch ngang…) không tự kế thừa trong CSS nên áp thêm, riêng nó, cho nhãn bên trong.
+    fn class(&mut self, body: String, decoration: &str) -> String {
+        let key = (body, decoration.to_owned());
+        let index = match self.rules.iter().position(|k| *k == key) {
+            Some(i) => i,
+            None => {
+                self.rules.push(key);
+                self.dirty = true;
+                self.rules.len() - 1
+            }
+        };
+        format!("s{index}")
+    }
+
+    fn css(&self) -> String {
+        let mut out = String::from(BASE);
+        for (i, (body, decoration)) in self.rules.iter().enumerate() {
+            out.push_str(&format!(".s{i} {{ {body} }}\n"));
+            if !decoration.is_empty() {
+                out.push_str(&format!(".s{i} label {{ text-decoration-line: {decoration}; }}\n"));
+            }
+        }
+        out
+    }
+}
+
+/// Khai báo CSS mà GTK hiểu. `min-width/height`, `width/height` của web tính cả padding + viền; GTK thì không.
+fn gtk_css(look: &Look) -> String {
+    const PASS: &[&str] = &["color", "background-color", "opacity", "font-size", "font-weight", "font-style", "letter-spacing", "text-decoration-line", "text-transform", "box-shadow"];
+    let mut out = String::new();
+    for (prop, value) in &look.0 {
+        let pass = PASS.contains(prop)
+            || (prop.starts_with("padding-") && !value.contains('%'))
+            || (prop.starts_with("margin-") && *value != "auto" && !value.contains('%'))
+            || (prop.starts_with("border-") && !matches!(*prop, "border-collapse" | "border-spacing"));
+        if pass {
+            out.push_str(&format!("{prop}: {value}; "));
+        }
+    }
+    for (side, a, b) in [("height", "top", "bottom"), ("width", "left", "right")] {
+        let Some(size) = look.px(&format!("min-{side}")).or_else(|| look.px(side)) else { continue };
+        let extra: f64 = [a, b]
+            .iter()
+            .map(|s| look.px(&format!("padding-{s}")).unwrap_or(0.0) + look.px(&format!("border-{s}-width")).unwrap_or(0.0))
+            .sum();
+        out.push_str(&format!("min-{side}: {}px; ", (size - extra).max(0.0)));
+    }
+    out
+}
+
+fn kind_of(node: &Node, look: &Look) -> Kind {
+    match node.tag {
+        "input" | "textarea" if node.password => Kind::Password,
+        "input" | "textarea" => Kind::Entry,
+        "button" => Kind::Button,
+        _ if node.text.is_some() && node.children.is_empty() => Kind::Label,
+        _ if matches!(look.get("display"), "flex" | "inline-flex") && !look.get("flex-direction").starts_with("column") => Kind::Row,
+        _ => Kind::Column,
+    }
+}
+
+fn run_slot(slot: &Rc<RefCell<Slot>>, pick: fn(&Slot) -> Option<Handler>) {
+    let slot = slot.borrow();
+    if let (Some(ctx), Some(handler)) = (&slot.ctx, pick(&slot)) {
+        ctx.spawn(handler);
+    }
+}
+
+fn create(key: String, kind: Kind) -> Live {
+    let slot: Rc<RefCell<Slot>> = Rc::default();
+    let writing = Rc::new(Cell::new(false));
+    let mut inner = None;
+    let widget: gtk::Widget = match kind {
+        Kind::Column | Kind::Row => {
+            let orientation = if kind == Kind::Row { Orientation::Horizontal } else { Orientation::Vertical };
+            let widget = gtk::Box::new(orientation, 0);
+            inner = Some(widget.clone());
+            widget.upcast()
+        }
+        Kind::Button => {
+            let button = gtk::Button::new();
+            let content = gtk::Box::new(Orientation::Horizontal, 0);
+            button.set_child(Some(&content));
+            inner = Some(content);
+            let s = slot.clone();
+            button.connect_clicked(move |_| run_slot(&s, |s| s.click.clone()));
+            button.upcast()
+        }
+        Kind::Label => gtk::Label::builder().wrap(true).build().upcast(),
+        Kind::Entry | Kind::Password => {
+            let widget: gtk::Widget = if kind == Kind::Password { gtk::PasswordEntry::new().upcast() } else { gtk::Entry::new().upcast() };
+            let editable = widget.clone().dynamic_cast::<gtk::Editable>().expect("ô nhập");
+            let (s, w) = (slot.clone(), writing.clone());
+            editable.connect_changed(move |e| {
+                let slot = s.borrow();
+                if let (false, Some(ctx), Some(name)) = (w.get(), &slot.ctx, slot.bind) {
+                    ctx.input(name, &e.text());
+                }
+            });
+            widget
+        }
+    };
+    Live { key, kind, widget, inner, class: None, slot, writing, children: Vec::new() }
+}
+
+fn set_class(widget: &gtk::Widget, old: &mut Option<String>, new: Option<String>) {
+    if *old != new {
+        if let Some(old) = old {
+            widget.remove_css_class(old);
+        }
+        if let Some(new) = &new {
+            widget.add_css_class(new);
+        }
+        *old = new;
+    }
+}
+
+fn update(live: &mut Live, node: &Node, parent: Parent, ctx: &Ctx, sheet: &mut Sheet) {
+    let look = Look(node.style.resolve(sheet.dark));
+    {
+        let mut slot = live.slot.borrow_mut();
+        *slot = Slot { ctx: Some(ctx.clone()), click: node.on_click.clone(), bind: node.bind };
+    }
+    // phần nhìn. `Clamp` chỉ canh bề rộng: kiểu đặt lên widget bên trong.
+    let styled: gtk::Widget = match (live.widget.is::<adw::Clamp>(), &live.inner) {
+        (true, Some(inner)) => inner.clone().upcast(),
+        _ => live.widget.clone(),
+    };
+    let css = gtk_css(&look);
+    let class = (!css.is_empty()).then(|| sheet.class(css, look.get("text-decoration-line")));
+    set_class(&styled, &mut live.class, class);
+
+    // bố cục trong cha
+    let w = &live.widget;
+    let grows = look.grows();
+    let full = look.get("width") == "100%";
+    let auto = look.get("margin-left") == "auto" && look.get("margin-right") == "auto";
+    let sized = look.px("width").is_some() || look.px("height").is_some();
+    let cross = |stretch: Align| match parent.align {
+        "center" => Align::Center,
+        "flex-start" | "start" => Align::Start,
+        "flex-end" | "end" => Align::End,
+        _ => stretch,
+    };
+    w.set_hexpand(if parent.row { grows || full } else { full });
+    let (halign, valign) = if parent.row {
+        (Align::Fill, if sized { Align::Center } else { cross(Align::Fill) })
+    } else {
+        let shrink = !parent.flex && live.kind == Kind::Button;
+        (cross(if shrink { Align::Start } else { Align::Fill }), Align::Fill)
+    };
+    w.set_halign(if auto || full { Align::Fill } else { halign });
+    w.set_valign(valign);
+    w.set_visible(look.get("display") != "none");
+    w.set_sensitive(!node.disabled);
+
+    let text_align = match look.get("text-align") {
+        "" => parent.text_align,
+        v => v,
+    };
+    let text_align = if live.kind == Kind::Button && text_align.is_empty() && !matches!(look.get("display"), "flex" | "inline-flex") {
+        "center"
+    } else {
+        text_align
+    };
+
+    match live.kind {
+        Kind::Label => {
+            let label = live.widget.downcast_ref::<gtk::Label>().expect("nhãn");
+            let text = node.text.as_deref().unwrap_or_default();
+            if label.text() != text {
+                label.set_text(text);
+            }
+            let x = match text_align {
+                "center" => 0.5,
+                "right" | "end" => 1.0,
+                _ => 0.0,
+            };
+            label.set_xalign(x);
+            label.set_justify(if x == 0.5 { gtk::Justification::Center } else { gtk::Justification::Left });
+        }
+        Kind::Entry | Kind::Password => {
+            live.widget.set_property("placeholder-text", &node.placeholder);
+            let editable = live.widget.clone().dynamic_cast::<gtk::Editable>().expect("ô nhập");
+            if editable.text() != node.value {
+                live.writing.set(true);
+                editable.set_text(&node.value);
+                live.writing.set(false);
+            }
+        }
+        _ => {}
+    }
+
+    let Some(inner) = live.inner.clone() else { return };
+    let flex = matches!(look.get("display"), "flex" | "inline-flex");
+    let row = match live.kind {
+        Kind::Row => true,
+        Kind::Button => !(flex && look.get("flex-direction").starts_with("column")),
+        _ => false,
+    };
+    inner.set_spacing(look.px("column-gap").or_else(|| look.px("row-gap")).or_else(|| look.px("gap")).unwrap_or(0.0) as i32);
+    if live.kind == Kind::Button {
+        // nút thường canh nội dung vào giữa; nút `display: flex` theo trái
+        inner.set_halign(if flex || matches!(text_align, "left" | "start") { Align::Fill } else { Align::Center });
+        inner.set_valign(Align::Center);
+    }
+    let under = Parent {
+        row,
+        flex: flex || live.kind == Kind::Button,
+        align: look.get("align-items"),
+        text_align,
+    };
+    // nút/thẻ chỉ có chữ kèm `::before`: chữ là một nhãn đứng sau
+    let mut wanted: Vec<Node> = node.children.clone();
+    if let Some(text) = node.text.as_ref().filter(|_| live.kind != Kind::Label) {
+        let mut label = Node::new("#text", "#text");
+        label.text = Some(text.clone());
+        wanted.push(label);
+    }
+    patch(&mut live.children, &inner, &wanted, under, ctx, sheet);
+}
+
+fn patch(live: &mut Vec<Live>, container: &gtk::Box, nodes: &[Node], parent: Parent, ctx: &Ctx, sheet: &mut Sheet) {
+    let mut old = std::mem::take(live);
+    let mut previous: Option<gtk::Widget> = None;
+    for node in nodes {
+        let look = Look(node.style.resolve(sheet.dark));
+        let kind = kind_of(node, &look);
+        let max_width = look.px("max-width");
+        let found = old.iter().position(|l| l.key == node.key && l.kind == kind && l.widget.is::<adw::Clamp>() == max_width.is_some());
+        let mut item = match found {
+            Some(i) => old.remove(i),
+            None => {
+                let mut item = create(node.key.clone(), kind);
+                if max_width.is_some() {
+                    item.widget = adw::Clamp::builder().child(&item.widget).build().upcast();
+                }
+                container.append(&item.widget);
+                item
+            }
+        };
+        if let (Some(max), Some(clamp)) = (max_width, item.widget.downcast_ref::<adw::Clamp>()) {
+            clamp.set_maximum_size(max as i32);
+            clamp.set_tightening_threshold(max as i32);
+        }
+        update(&mut item, node, parent, ctx, sheet);
+        container.reorder_child_after(&item.widget, previous.as_ref());
+        previous = Some(item.widget.clone());
+        live.push(item);
+    }
+    for gone in old {
+        container.remove(&gone.widget);
+    }
+}
+
+pub fn run(app: App) {
+    let application = adw::Application::builder().application_id(app.id).build();
+    application.connect_activate(move |application| build(application, app));
+    application.run();
+}
+
+fn build(application: &adw::Application, app: App) {
+    // một kênh cho mọi lý do vẽ lại: state đổi (từ luồng script) hoặc đổi sáng/tối
+    let (sender, receiver) = async_channel::unbounded::<()>();
+    let changed = sender.clone();
+    let ctx = app::start(app, move || {
+        let _ = changed.send_blocking(());
+    });
+    let provider = gtk::CssProvider::new();
+    gtk::style_context_add_provider_for_display(
+        &gtk::gdk::Display::default().expect("không có màn hình"),
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    let host = gtk::Box::new(Orientation::Vertical, 0);
+    let scroll = gtk::ScrolledWindow::builder().child(&host).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(&scroll));
+    let window = adw::ApplicationWindow::builder()
+        .application(application)
+        .title(app.title)
+        .default_width(520)
+        .default_height(760)
+        .content(&toolbar)
+        .build();
+
+    let style = adw::StyleManager::default();
+    let mut live: Vec<Live> = Vec::new();
+    let mut sheet = Sheet { dark: false, rules: Vec::new(), dirty: true };
+    let mut window_class = None;
+    let frame = window.clone();
+    let mut draw = move |ctx: &Ctx| {
+        sheet.dark = adw::StyleManager::default().is_dark();
+        let page = ctx.current();
+        let root = page.render();
+        // nền và màu chữ của `html/body` áp cho cả cửa sổ; bố cục của `body` nằm ở chính nút gốc
+        let css = gtk_css(&Look(root.style.resolve(sheet.dark).into_iter().filter(|(p, _)| matches!(*p, "color" | "background-color")).collect()));
+        let class = (!css.is_empty()).then(|| sheet.class(css, ""));
+        set_class(frame.upcast_ref(), &mut window_class, class);
+        let top = Parent { row: false, flex: false, align: "", text_align: "" };
+        patch(&mut live, &host, std::slice::from_ref(&root), top, &page, &mut sheet);
+        if std::mem::take(&mut sheet.dirty) {
+            provider.load_from_string(&sheet.css());
+        }
+    };
+    draw(&ctx);
+    style.connect_dark_notify(move |_| {
+        let _ = sender.send_blocking(());
+    });
+    glib::spawn_future_local(async move {
+        while receiver.recv().await.is_ok() {
+            while receiver.try_recv().is_ok() {} // gộp các yêu cầu dồn lại
+            draw(&ctx);
+        }
+    });
+    window.present();
+}
