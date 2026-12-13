@@ -32,6 +32,9 @@ impl Component for Window {
         let ctx = app::start(*APP.get().expect("chưa gọi run"), move || {
             let _ = changed.clone().complete(Message::Changed);
         });
+        // ponytail: windows-reactor 0.101 chưa có sự kiện đổi cỡ cửa sổ nên WinUI luôn dùng bố cục màn rộng;
+        // khi có thì báo bề ngang thật như GTK.
+        ctx.resize(1280);
         Self { ctx }
     }
 
@@ -206,6 +209,10 @@ fn build(node: &Node, parent: &Inherit, slot: Slot, context: &mut ViewContext<Wi
     }
 
     match node.tag {
+        "img" => match Image::new().source_file(&node.value) {
+            Ok(picture) if !node.value.is_empty() => shell.content(picture.stretch(Stretch::Uniform)).into(),
+            _ => shell.into(),
+        },
         "button" => {
             let fill = background.unwrap_or(Color::transparent());
             let line = edge.unwrap_or(Color::transparent());
@@ -276,10 +283,17 @@ pub fn run(app: App) {
     Reactor::run_component::<Window>(()).expect("không mở được WinUI (cần Windows App Runtime)");
 }
 
+// Trên Windows `copy`/`paste` đi qua PowerShell (native.rs); hai hàm này chỉ để khớp mặt giao diện với bản GTK.
 pub(super) fn set_clipboard(_text: &str) -> Result<(), String> {
-    Err("Bộ nhớ tạm chưa hỗ trợ trên Windows.".into())
+    Err("Bộ nhớ tạm chưa hỗ trợ.".into())
 }
 
 pub(super) fn clipboard() -> Result<String, String> {
-    Err("Bộ nhớ tạm chưa hỗ trợ trên Windows.".into())
+    Err("Bộ nhớ tạm chưa hỗ trợ.".into())
+}
+
+pub(super) fn pick_file(images: bool) -> Result<std::path::PathBuf, String> {
+    let filter = if images { "Ảnh|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp" } else { "Tất cả|*.*" };
+    let path = super::powershell::run(super::powershell::PICK, &[("SAOLA_FILTER", filter)])?;
+    if path.is_empty() { Err("Đã hủy.".into()) } else { Ok(path.into()) }
 }

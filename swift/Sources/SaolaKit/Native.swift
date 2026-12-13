@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import UniformTypeIdentifiers
 import UserNotifications
 #if canImport(UIKit)
 import UIKit
@@ -40,6 +41,18 @@ public enum SaolaNative {
             case "paste": return ok([("text", .string(clipboard()))])
             case "vibrate": return vibrate()
             case "share": return share(text(0))
+            case "capture": return try await capture()
+            case "pickImage": return try await pickImage()
+            case "pickFile": return try await pickFile()
+            case "pickContact": return await pickContact()
+            case "location": return try await location()
+            case "authenticate": return try await authenticate(text(0))
+            case "status": return await status()
+            case "openUrl": return await openUrl(text(0))
+            case "torch": return try torch(args.first.map(saolaTruthy) ?? false)
+            case "speak": return speak(text(0))
+            case "keepAwake": return keepAwake(args.first.map(saolaTruthy) ?? false)
+            case "motion": return try await motion()
             default: return fail("`\(name)` chưa có trên nền tảng này.")
             }
         } catch {
@@ -47,11 +60,11 @@ public enum SaolaNative {
         }
     }
 
-    private static func ok(_ extra: [(String, SaolaValue)] = []) -> SaolaValue {
+    static func ok(_ extra: [(String, SaolaValue)] = []) -> SaolaValue {
         .object(SaolaObject([("ok", .bool(true)), ("error", .string(""))] + extra))
     }
 
-    private static func fail(_ message: String) -> SaolaValue {
+    static func fail(_ message: String) -> SaolaValue {
         .object(SaolaObject([("ok", .bool(false)), ("error", .string(message))]))
     }
 
@@ -126,7 +139,7 @@ public enum SaolaNative {
     }
 
     /// Chỉ nhận tên tệp trơn: không cho đi ra ngoài thư mục của app.
-    private static func file(_ name: String) throws -> URL {
+    static func file(_ name: String) throws -> URL {
         guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
@@ -141,6 +154,8 @@ public enum SaolaNative {
                 ("name", .string(url.lastPathComponent)),
                 ("size", .number(Double(size))),
                 ("audio", .bool(url.pathExtension == "m4a")),
+                ("image", .bool(["jpg", "jpeg", "png", "heic", "gif", "webp"].contains(url.pathExtension.lowercased()))),
+                ("path", .string(url.path)),
             ]))
         }
         return ok([("files", .array(items))])
@@ -176,15 +191,16 @@ public enum SaolaNative {
 
     private static func share(_ text: String) -> SaolaValue {
         #if os(iOS)
-        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
-        guard var top = window?.rootViewController else { return fail("Không mở được bảng chia sẻ.") }
-        while let next = top.presentedViewController { top = next }
+        guard let top = topController() else { return fail("Không mở được bảng chia sẻ.") }
         let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = top.view
         top.present(sheet, animated: true)
         return ok()
         #else
-        return fail("Chia sẻ chưa hỗ trợ trên macOS.")
+        guard let spot = anchor() else { return fail("Không mở được bảng chia sẻ.") }
+        let picker = NSSharingServicePicker(items: [text])
+        picker.show(relativeTo: spot.rect, of: spot.view, preferredEdge: .minY)
+        return ok()
         #endif
     }
 }

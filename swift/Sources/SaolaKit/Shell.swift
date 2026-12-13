@@ -10,6 +10,7 @@ public struct NativeShell<Content: View>: View {
     private let content: Content
     @Environment(\.saolaInsideRoot) private var insideRoot
     @Environment(\.colorScheme) private var colorScheme
+    @State private var width: CGFloat = 0
 
     /// `padded: false` khi dự án có CSS riêng (lề, nền, cỡ chữ do CSS quyết định); `background` là nền của `html`/`body`, phủ cả màn hình.
     public init(
@@ -65,6 +66,9 @@ public struct NativeShell<Content: View>: View {
     @ViewBuilder
     private var shellBody: some View {
         let base = container
+            // bề ngang cho `SaolaAdaptive` (`@media (min-width)`): đo không đụng tới bố cục
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+            .environment(\.saolaWidth, width)
             .background((background ?? Color.clear).ignoresSafeArea())
             .preferredColorScheme(nil)
             #if os(iOS)
@@ -80,12 +84,39 @@ public struct NativeShell<Content: View>: View {
     }
 }
 
+private struct SaolaWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// Bề ngang của màn hình đang hiện (pt).
+    var saolaWidth: CGFloat {
+        get { self[SaolaWidthKey.self] }
+        set { self[SaolaWidthKey.self] = newValue }
+    }
+}
+
+/// Chọn bố cục theo bề ngang cửa sổ; view sinh ra từ CSS có `@media (min-width: …)` dùng.
+public struct SaolaAdaptive<Content: View>: View {
+    @Environment(\.saolaWidth) private var width
+    private let content: (CGFloat) -> Content
+
+    public init(@ViewBuilder content: @escaping (CGFloat) -> Content) {
+        self.content = content
+    }
+
+    public var body: some View {
+        content(width)
+    }
+}
+
 private struct ClipToSafeArea: ViewModifier {
     let enabled: Bool
 
     func body(content: Content) -> some View {
         if enabled {
-            content.clipped()
+            // chỉ cắt phía trên và hai bên; đáy vẫn chạy dưới thanh Home như thường lệ của iOS
+            content.mask { Rectangle().ignoresSafeArea(edges: .bottom) }
         } else {
             content
         }

@@ -25,6 +25,7 @@ enum Kind {
     Label,
     Entry,
     Password,
+    Image,
 }
 
 #[derive(Default)]
@@ -119,6 +120,7 @@ fn kind_of(node: &Node, look: &Look) -> Kind {
         "input" | "textarea" if node.password => Kind::Password,
         "input" | "textarea" => Kind::Entry,
         "button" => Kind::Button,
+        "img" => Kind::Image,
         _ if node.text.is_some() && node.children.is_empty() => Kind::Label,
         _ if matches!(look.get("display"), "flex" | "inline-flex") && !look.get("flex-direction").starts_with("column") => Kind::Row,
         _ => Kind::Column,
@@ -153,6 +155,7 @@ fn create(key: String, kind: Kind) -> Live {
             button.upcast()
         }
         Kind::Label => gtk::Label::builder().wrap(true).build().upcast(),
+        Kind::Image => gtk::Picture::new().upcast(),
         Kind::Entry | Kind::Password => {
             let widget: gtk::Widget = if kind == Kind::Password { gtk::PasswordEntry::new().upcast() } else { gtk::Entry::new().upcast() };
             let editable = widget.clone().dynamic_cast::<gtk::Editable>().expect("ô nhập");
@@ -201,7 +204,6 @@ fn update(live: &mut Live, node: &Node, parent: Parent, ctx: &Ctx, sheet: &mut S
     let grows = look.grows();
     let full = look.get("width") == "100%";
     let auto = look.get("margin-left") == "auto" && look.get("margin-right") == "auto";
-    let sized = look.px("width").is_some() || look.px("height").is_some();
     let cross = |stretch: Align| match parent.align {
         "center" => Align::Center,
         "flex-start" | "start" => Align::Start,
@@ -210,7 +212,8 @@ fn update(live: &mut Live, node: &Node, parent: Parent, ctx: &Ctx, sheet: &mut S
     };
     w.set_hexpand(if parent.row { grows || full } else { full });
     let (halign, valign) = if parent.row {
-        (Align::Fill, if sized { Align::Center } else { cross(Align::Fill) })
+        // chỉ chiều cao cố định mới canh giữa theo mặc định; chiều rộng không đụng tới trục dọc
+        (Align::Fill, cross(if look.px("height").is_some() { Align::Center } else { Align::Fill }))
     } else {
         let shrink = !parent.flex && live.kind == Kind::Button;
         (cross(if shrink { Align::Start } else { Align::Fill }), Align::Fill)
@@ -244,6 +247,13 @@ fn update(live: &mut Live, node: &Node, parent: Parent, ctx: &Ctx, sheet: &mut S
             };
             label.set_xalign(x);
             label.set_justify(if x == 0.5 { gtk::Justification::Center } else { gtk::Justification::Left });
+        }
+        Kind::Image => {
+            let picture = live.widget.downcast_ref::<gtk::Picture>().expect("ảnh");
+            let path = std::path::PathBuf::from(&node.value);
+            if picture.file().and_then(|f| f.path()).as_ref() != Some(&path) {
+                picture.set_filename(Some(path));
+            }
         }
         Kind::Entry | Kind::Password => {
             live.widget.set_property("placeholder-text", &node.placeholder);
@@ -330,6 +340,25 @@ pub(super) fn set_clipboard(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Hộp chọn tệp của hệ; chặn luồng script (không phải luồng giao diện) tới khi người dùng chọn xong.
+pub(super) fn pick_file(images: bool) -> Result<std::path::PathBuf, String> {
+    let (send, receive) = std::sync::mpsc::channel();
+    glib::MainContext::default().invoke(move || {
+        let dialog = gtk::FileDialog::new();
+        if images {
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some("Ảnh"));
+            filter.add_mime_type("image/*");
+            dialog.set_default_filter(Some(&filter));
+        }
+        let parent = gtk::gio::Application::default().and_downcast::<gtk::Application>().and_then(|app| app.active_window());
+        dialog.open(parent.as_ref(), None::<&gtk::gio::Cancellable>, move |chosen| {
+            let _ = send.send(chosen.ok().and_then(|file| file.path()));
+        });
+    });
+    receive.recv().ok().flatten().ok_or_else(|| "Đã hủy.".into())
+}
+
 pub(super) fn clipboard() -> Result<String, String> {
     let (send, receive) = std::sync::mpsc::channel();
     glib::MainContext::default().invoke(move || {
@@ -368,7 +397,7 @@ fn build(application: &adw::Application, app: App) {
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .title(app.title)
-        .default_width(520)
+        .default_width(1080)
         .default_height(760)
         .content(&toolbar)
         .build();
@@ -392,6 +421,14 @@ fn build(application: &adw::Application, app: App) {
             provider.load_from_string(&sheet.css());
         }
     };
+    // bề ngang cho bố cục theo `@media`; `layout` của surface bắn cả khi phóng to hết màn hình
+    let sizing = ctx.clone();
+    window.connect_realize(move |window| {
+        let ctx = sizing.clone();
+        if let Some(surface) = window.surface() {
+            surface.connect_layout(move |_, width, _| ctx.resize(width));
+        }
+    });
     draw(&ctx);
     style.connect_dark_notify(move |_| {
         let _ = sender.send_blocking(());

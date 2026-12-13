@@ -12,7 +12,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
@@ -76,6 +76,8 @@ struct Core {
     keychain: mpsc::Sender<Job>,
     baton: (Mutex<bool>, Condvar),
     notify: Box<dyn Fn() + Send + Sync>,
+    /// Bề ngang cửa sổ (px logic), do vỏ giao diện cập nhật.
+    width: AtomicU32,
     http: ureq::Agent,
     stream: ureq::Agent,
 }
@@ -122,6 +124,7 @@ pub fn start(app: App, notify: impl Fn() + Send + Sync + 'static) -> Ctx {
         keychain: keychain_thread(),
         baton: (Mutex::new(false), Condvar::new()),
         notify: Box::new(notify),
+        width: AtomicU32::new(0),
         http: agent(Some(Duration::from_secs(15))),
         stream: agent(None),
     });
@@ -129,6 +132,18 @@ pub fn start(app: App, notify: impl Fn() + Send + Sync + 'static) -> Ctx {
 }
 
 impl Ctx {
+    /// Bề ngang cửa sổ: view sinh ra từ CSS có `@media (min-width: …)` chọn bố cục theo số này.
+    pub fn width(&self) -> f64 {
+        f64::from(self.core.width.load(Ordering::Relaxed))
+    }
+
+    /// Vỏ giao diện báo cửa sổ đổi bề ngang; đổi thật thì vẽ lại.
+    pub(super) fn resize(&self, width: i32) {
+        if self.core.width.swap(width.max(0) as u32, Ordering::Relaxed) != width.max(0) as u32 {
+            (self.core.notify)();
+        }
+    }
+
     fn open(self) -> Ctx {
         (self.page.screen.init)(&self);
         *self.core.page.lock().unwrap() = Some(self.page.clone());

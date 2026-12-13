@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
 import java.lang.ref.WeakReference
@@ -84,6 +85,8 @@ object SaolaNative {
                         "name" to SaolaValue.Str(it.name),
                         "size" to SaolaValue.Num(it.length().toDouble()),
                         "audio" to SaolaValue.Bool(it.extension == "m4a"),
+                        "image" to SaolaValue.Bool(it.extension.lowercase() in listOf("jpg", "jpeg", "png", "heic", "gif", "webp")),
+                        "path" to SaolaValue.Str(it.path),
                     ))
                 }))
                 "copy" -> { clipboard(context).setPrimaryClip(ClipData.newPlainText("saola", text(0))); ok() }
@@ -101,6 +104,18 @@ object SaolaNative {
                     current.startActivity(Intent.createChooser(send, null))
                     ok()
                 }
+                "capture" -> capture(context)
+                "pickImage" -> pickImage(context)
+                "pickFile" -> pickFile(context)
+                "pickContact" -> pickContact(context)
+                "location" -> location(context)
+                "authenticate" -> authenticate(text(0))
+                "status" -> status(context)
+                "openUrl" -> openUrl(text(0))
+                "torch" -> torch(context, args.firstOrNull()?.let { saolaTruthy(it) } == true)
+                "speak" -> speak(context, text(0))
+                "keepAwake" -> keepAwake(args.firstOrNull()?.let { saolaTruthy(it) } == true)
+                "motion" -> motion(context)
                 else -> fail("`$name` chưa có trên nền tảng này.")
             }
         } catch (e: Exception) {
@@ -109,26 +124,33 @@ object SaolaNative {
         }
     }
 
-    private fun ok(vararg extra: Pair<String, SaolaValue>): SaolaValue =
+    internal fun ok(vararg extra: Pair<String, SaolaValue>): SaolaValue =
         SaolaValue.Obj(linkedMapOf<String, SaolaValue>("ok" to SaolaValue.Bool(true), "error" to SaolaValue.Str("")).apply { putAll(extra) })
 
-    private fun fail(message: String): SaolaValue =
+    internal fun fail(message: String): SaolaValue =
         SaolaValue.Obj(linkedMapOf("ok" to SaolaValue.Bool(false), "error" to SaolaValue.Str(message)))
 
-    private suspend fun allowed(context: Context, permission: String): Boolean {
-        if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return true
-        val current = activity.get() as? ComponentActivity ?: return false
-        val answer = CompletableDeferred<Boolean>()
-        val launcher = current.activityResultRegistry.register("saola:$permission", ActivityResultContracts.RequestPermission()) {
-            answer.complete(it)
-        }
+    internal fun screen(): Activity? = activity.get()
+
+    private var asked = 0
+
+    /** Mở một màn/hộp thoại hệ thống và đợi kết quả. `null` = không có Activity hoặc người dùng đóng nó. */
+    // ponytail: Activity bị dựng lại (xoay máy) giữa chừng thì mất kết quả; cần giữ thì đăng ký ở onCreate
+    internal suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I): O? {
+        val current = activity.get() as? ComponentActivity ?: return null
+        val answer = CompletableDeferred<O>()
+        val launcher = current.activityResultRegistry.register("saola:${asked++}", contract) { answer.complete(it) }
         return try {
-            launcher.launch(permission)
+            launcher.launch(input)
             answer.await()
         } finally {
             launcher.unregister()
         }
     }
+
+    private suspend fun allowed(context: Context, permission: String): Boolean =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ||
+            ask(ActivityResultContracts.RequestPermission(), permission) == true
 
     private suspend fun notify(context: Context, title: String, body: String, seconds: Double): SaolaValue {
         if (Build.VERSION.SDK_INT >= 33 && !allowed(context, Manifest.permission.POST_NOTIFICATIONS)) {
@@ -190,7 +212,7 @@ object SaolaNative {
     private fun folder(context: Context) = File(context.filesDir, "saola-files").apply { mkdirs() }
 
     /** Chỉ nhận tên tệp trơn: không cho đi ra ngoài thư mục của app. */
-    private fun file(context: Context, name: String): File {
+    internal fun file(context: Context, name: String): File {
         require(name.isNotEmpty() && name != "." && name != ".." && '/' !in name && '\\' !in name) { "Tên tệp không hợp lệ." }
         return File(folder(context), name)
     }

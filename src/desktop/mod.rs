@@ -4,6 +4,7 @@
 pub mod app;
 pub mod js;
 mod native;
+mod powershell;
 pub mod node;
 
 #[cfg_attr(windows, path = "winui.rs")]
