@@ -2,6 +2,12 @@ import XCTest
 @testable import SaolaKit
 
 final class HelpersTests: XCTestCase {
+    func testEveryStringIncludesTheEmptyStringLikeJs() {
+        XCTAssertTrue(saolaIncludes("abc", ""))
+        XCTAssertTrue(saolaIncludes("", ""))
+        XCTAssertFalse(saolaIncludes("abc", "z"))
+    }
+
     func testTruthyMatchesJS() {
         XCTAssertFalse(saolaTruthy(SaolaValue.null))
         XCTAssertFalse(saolaTruthy(""))

@@ -54,6 +54,8 @@ public struct NativeShell<Content: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
+            // CSS dự án thì không có thanh điều hướng che: cắt ở vùng an toàn để chữ không trượt đè lên đồng hồ (như Android)
+            .modifier(ClipToSafeArea(enabled: !padded))
         } else {
             innerContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -74,6 +76,18 @@ public struct NativeShell<Content: View>: View {
             base
         } else {
             base.navigationTitle(title)
+        }
+    }
+}
+
+private struct ClipToSafeArea: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.clipped()
+        } else {
+            content
         }
     }
 }

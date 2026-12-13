@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod js;
+mod native;
 pub mod node;
 
 #[cfg_attr(windows, path = "winui.rs")]

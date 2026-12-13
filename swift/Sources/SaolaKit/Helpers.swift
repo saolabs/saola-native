@@ -38,11 +38,12 @@ public func saolaOr(_ a: SaolaValue, _ b: SaolaValue) -> SaolaValue { a == .null
 public func saolaIncludes(_ a: SaolaValue, _ x: SaolaValue) -> Bool {
     switch a {
     case .array(let items): return items.contains(x)
-    case .string(let s): if case .string(let sub) = x { return s.contains(sub) }; return false
+    case .string(let s): if case .string(let sub) = x { return saolaIncludes(s, sub) }; return false
     default: return false
     }
 }
-public func saolaIncludes(_ a: String, _ x: String) -> Bool { a.contains(x) }
+/// Như JS: chuỗi nào cũng chứa chuỗi rỗng (`String.contains` của Swift trả `false`).
+public func saolaIncludes(_ a: String, _ x: String) -> Bool { x.isEmpty || a.contains(x) }
 
 public func saolaTrim(_ v: String) -> String { JS.trim(v) }
 

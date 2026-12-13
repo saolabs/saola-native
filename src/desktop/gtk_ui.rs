@@ -319,6 +319,28 @@ fn patch(live: &mut Vec<Live>, container: &gtk::Box, nodes: &[Node], parent: Par
     }
 }
 
+/// Bộ nhớ tạm chỉ đụng được từ luồng giao diện; script chạy ở luồng khác.
+pub(super) fn set_clipboard(text: &str) -> Result<(), String> {
+    let text = text.to_string();
+    glib::MainContext::default().invoke(move || {
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.clipboard().set_text(&text);
+        }
+    });
+    Ok(())
+}
+
+pub(super) fn clipboard() -> Result<String, String> {
+    let (send, receive) = std::sync::mpsc::channel();
+    glib::MainContext::default().invoke(move || {
+        let Some(display) = gtk::gdk::Display::default() else { return };
+        display.clipboard().read_text_async(None::<&gtk::gio::Cancellable>, move |read| {
+            let _ = send.send(read.ok().flatten().map(|s| s.to_string()).unwrap_or_default());
+        });
+    });
+    receive.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "Không đọc được bộ nhớ tạm.".into())
+}
+
 pub fn run(app: App) {
     let application = adw::Application::builder().application_id(app.id).build();
     application.connect_activate(move |application| build(application, app));

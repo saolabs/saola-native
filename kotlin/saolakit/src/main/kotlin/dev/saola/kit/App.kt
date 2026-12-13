@@ -53,6 +53,7 @@ object SaolaApp {
         val appCtx = context.applicationContext
         SaolaAuth.store = SaolaKeystoreStore(appCtx)
         storage.useBackend(SaolaSharedPrefsStorageBackend(appCtx))
+        SaolaNative.init(context)
     }
 
     fun setConfig(cfg: SaolaValue) {

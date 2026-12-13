@@ -181,7 +181,7 @@ impl Ctx {
     }
 
     /// `await`: nhả gậy trong lúc chờ để hàm khác chạy.
-    fn waiting<T>(&self, work: impl FnOnce() -> T) -> T {
+    pub(super) fn waiting<T>(&self, work: impl FnOnce() -> T) -> T {
         let held = HOLDING.get();
         if held {
             self.drop_baton();
@@ -204,9 +204,10 @@ impl Ctx {
         (self.core.notify)();
     }
 
-    /// Ô nhập `@bind` ghi vào: không vẽ lại (widget đã đúng).
+    /// Ô nhập `@bind` ghi vào. Vẫn vẽ lại: phần khác của màn (vd `@computed` lọc danh sách) phụ thuộc chữ đang gõ;
+    /// bộ dựng không ghi đè ô có chữ đã khớp.
     pub fn input(&self, name: &'static str, value: &str) {
-        self.page.state.lock().unwrap().insert(name, json!(value));
+        self.set(name, json!(value));
     }
 
     // ───── App.Router ─────

@@ -275,3 +275,11 @@ pub fn run(app: App) {
     let _ = APP.set(app);
     Reactor::run_component::<Window>(()).expect("không mở được WinUI (cần Windows App Runtime)");
 }
+
+pub(super) fn set_clipboard(_text: &str) -> Result<(), String> {
+    Err("Bộ nhớ tạm chưa hỗ trợ trên Windows.".into())
+}
+
+pub(super) fn clipboard() -> Result<String, String> {
+    Err("Bộ nhớ tạm chưa hỗ trợ trên Windows.".into())
+}
