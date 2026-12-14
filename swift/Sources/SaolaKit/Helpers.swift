@@ -95,3 +95,7 @@ public func saolaCall(_ f: SaolaValue, _ args: [SaolaValue]) -> SaolaValue {
     if case .function(let fn) = f { return fn.call(args) }
     return .null
 }
+
+/// `encodeURIComponent` / `decodeURIComponent` của JS, dùng trong template.
+public func saolaEncodeURIComponent(_ s: String) -> String { Enc.uriComponent(s) }
+public func saolaDecodeURIComponent(_ s: String) -> String { s.removingPercentEncoding ?? s }
