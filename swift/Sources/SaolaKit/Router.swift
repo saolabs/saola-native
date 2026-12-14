@@ -105,6 +105,17 @@ public final class SaolaRouter: ObservableObject {
         runOnMain { shared.push(route) }
     }
 
+    /// Liên kết lấy từ dữ liệu (`href="{{ url }}"`): http/https/mailto/tel mở ngoài app, còn lại là đường dẫn/tên route của app. Chuỗi rỗng không làm gì.
+    nonisolated public static func open(_ link: String) {
+        let t = link.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty || t == "#" { return }
+        if let scheme = URL(string: t)?.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) {
+            Task { _ = await SaolaNative.openUrl(t) }
+        } else {
+            navigate(t)
+        }
+    }
+
     nonisolated public static func replace(_ target: String, _ params: SaolaValue = .null) {
         let route = resolveRoute(target, params: params, allowPathMatch: true)
         runOnMain { shared.replaceCurrent(route) }

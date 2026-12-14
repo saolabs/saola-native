@@ -565,6 +565,7 @@ extension JS2 {
         }
         globals["console"] = .obj(c)
         globals["App"] = makeApp()
+        globals["crypto"] = JS2.obj([("randomUUID", JS2.fn("randomUUID") { _, _ in .str(UUID().uuidString.lowercased()) })])
         globals["setTimeout"] = fn("setTimeout") { _, a in schedule(arg(a, 0), try num(arg(a, 1)).nanToZero, Array(a.dropFirst(2)), repeating: false) }
         globals["setInterval"] = fn("setInterval") { _, a in schedule(arg(a, 0), try num(arg(a, 1)).nanToZero, Array(a.dropFirst(2)), repeating: true) }
         globals["setImmediate"] = fn("setImmediate") { _, a in schedule(arg(a, 0), 0, Array(a.dropFirst(1)), repeating: false) }

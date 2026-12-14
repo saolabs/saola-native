@@ -168,6 +168,19 @@ public enum JSBridge {
         return .object(e)
     }
 
+    /// `obj.method(args)` trong view với `obj` là đối tượng JS (script/module TS) hoặc giá trị từ view: chạy trong runtime JS, giữ nguyên `this`.
+    /// Hàm async chạy nền (như `@click(client.save())` của web, không chờ); lỗi ghi log, trả `null`.
+    public static func callMethod(_ recv: JSVal, _ name: String, _ args: [SaolaValue]) -> SaolaValue {
+        do { return JS2.saola(try JS2.callMethod(recv, name, args.map(JS2.from))) } catch {
+            SaolaApp.logger.error([.string("native: .\(name)(): \(describe(error))")])
+            return .null
+        }
+    }
+
+    public static func callMethod(_ recv: SaolaValue, _ name: String, _ args: [SaolaValue]) -> SaolaValue {
+        callMethod(JS2.from(recv), name, args)
+    }
+
     /// Hằng/export không phải hàm.
     public static func value(_ v: JSVal) -> SaolaValue { JS2.saola(v) }
 
