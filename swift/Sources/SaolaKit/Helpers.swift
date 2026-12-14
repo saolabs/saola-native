@@ -84,3 +84,10 @@ public func saolaRange(_ a: Double, _ b: Double, inclusive: Bool = false) -> [In
     let top = inclusive ? hi : (b == b.rounded(.down) ? hi - 1 : hi)
     return lo <= top ? Array(lo...top) : []
 }
+
+
+/// Gọi prop kiểu hàm do view cha truyền xuống (`change?.(a, b)`); không phải hàm thì không làm gì.
+public func saolaCall(_ f: SaolaValue, _ args: [SaolaValue]) -> SaolaValue {
+    if case .function(let fn) = f { return fn.call(args) }
+    return .null
+}

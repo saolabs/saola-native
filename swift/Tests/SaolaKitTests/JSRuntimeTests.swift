@@ -176,6 +176,28 @@ final class JSRuntimeTests: XCTestCase {
         XCTAssertEqual(tab, "a1" + "2")
         XCTAssertTrue(js.ex("missing").isUndefined)
     }
+
+    func testViewEmitReachesTheParentListenerAndCallbackPropsAreCallable() throws {
+        var got: [SaolaValue] = []
+        // __setup(scope) { return { fire() { scope.$view.emit('edit', 7, 'x') } } }
+        let setup: () -> JSVal = {
+            JS2.fn("__setup") { _, a in
+                let scope = a[0]
+                return JS2.obj([("fire", JS2.fn("fire") { _, _ in
+                    _ = try JS2.callMethod(try JS2.get(scope, "$view"), "emit", [.str("edit"), .num(7), .str("x")])
+                    return .undefined
+                })])
+            }
+        }
+        let js = JSScript(setup: setup, names: [], setterNames: [])
+        js.bind(get: [:], set: [:], on: ["edit": SaolaFn { args in got = args; return .null }])
+        _ = try JS2.call(js.ex("fire"), [])
+        XCTAssertEqual(got, [.number(7), .string("x")])
+        // prop hàm do cha truyền xuống
+        let cb = SaolaValue.function(SaolaFn { a in .string("got \(a.count)") })
+        XCTAssertEqual(saolaCall(cb, [.null, .null]), .string("got 2"))
+        XCTAssertEqual(saolaCall(.null, [.null]), .null)
+    }
 }
 
 extension SaolaLogger {

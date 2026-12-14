@@ -13,6 +13,7 @@ public final class JSScript: ObservableObject, @unchecked Sendable {
     private var instance: JSVal?
     /// giá trị script gán cho tên không phải @state (vd `@vars` bị gán lại trong script): chỉ sống trong lần chạy này của view
     private var overrides: [String: JSVal] = [:]
+    private var listeners: [String: SaolaFn] = [:]
     private var starting = false
     private var failed = false
 
@@ -32,6 +33,12 @@ public final class JSScript: ObservableObject, @unchecked Sendable {
             }
             scope.props[n] = .obj(acc)
         }
+        // `$view.emit('sự_kiện', …)`: báo lên listener `<Tag @sự_kiện(…)>` của view cha
+        scope.props["$view"] = JS2.obj([("emit", JS2.fn("emit") { [unowned self] _, a in
+            guard case .str(let name) = JS2.arg(a, 0) else { return .undefined }
+            _ = self.listeners[name]?.call(a.dropFirst().map { JS2.saola($0) })
+            return .undefined
+        })])
         for (fname, state) in setterNames {
             scope.props[fname] = JS2.fn(fname) { [unowned self] _, a in
                 self.setters[state]?(JS2.saola(JS2.arg(a, 0)))
@@ -41,9 +48,10 @@ public final class JSScript: ObservableObject, @unchecked Sendable {
     }
 
     /// Gắn lại bộ đọc/ghi state của view (gọi ở đầu mỗi lần `body` tính).
-    public func bind(get: [String: () -> SaolaValue], set: [String: (SaolaValue) -> Void]) {
+    public func bind(get: [String: () -> SaolaValue], set: [String: (SaolaValue) -> Void], on: [String: SaolaFn] = [:]) {
         getters = get
         setters = set
+        listeners = on
     }
 
     /// Export của script (hàm, hằng) theo tên; lần đầu gọi sẽ chạy `__setup`. Lỗi lúc chạy được ghi log, trả `undefined`.
