@@ -144,4 +144,18 @@ extension JS2 {
     }
 
     public static func getOr(_ base: JSVal, _ key: String) -> JSVal { (try? get(base, key)) ?? .undefined }
+
+    /// `import('x')` đã có sẵn module: Promise đã giải quyết với namespace của nó.
+    public static func resolvedPromise(_ v: JSVal) -> JSVal {
+        let p = JSPromise()
+        p.resolve(v)
+        return .obj(p)
+    }
+
+    /// `import('x')` mà module không có trên native: Promise bị từ chối với lý do.
+    public static func rejectedPromise(_ why: String) -> JSVal {
+        let p = JSPromise()
+        p.reject(makeError("Error", why))
+        return .obj(p)
+    }
 }

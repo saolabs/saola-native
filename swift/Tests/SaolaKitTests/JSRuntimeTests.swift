@@ -152,6 +152,30 @@ final class JSRuntimeTests: XCTestCase {
         let r = try await JSBridge.callAsync(later, [])
         XCTAssertEqual(r, .number(5))
     }
+
+    func testScriptScopeReadsAndWritesViewState() throws {
+        var tab = "a"
+        // __setup(scope) { let n = 0; return { bump() { n++; setTab(scope.tab + n) }, get: () => n } }
+        let setup: () -> JSVal = {
+            JS2.fn("__setup") { _, a in
+                let scope = a[0]
+                var n = 0.0
+                return JS2.obj([
+                    ("bump", JS2.fn("bump") { _, _ in
+                        n += 1
+                        _ = try JS2.call(try JS2.get(scope, "setTab"), [.str(try JS2.str(try JS2.get(scope, "tab")) + String(Int(n)))])
+                        return .undefined
+                    }),
+                ])
+            }
+        }
+        let js = JSScript(setup: setup, names: ["tab"], setterNames: [("setTab", "tab")])
+        js.bind(get: ["tab": { .string(tab) }], set: ["tab": { if case .string(let s) = $0 { tab = s } }])
+        _ = try JS2.call(js.ex("bump"), [])
+        _ = try JS2.call(js.ex("bump"), [])
+        XCTAssertEqual(tab, "a1" + "2")
+        XCTAssertTrue(js.ex("missing").isUndefined)
+    }
 }
 
 extension SaolaLogger {

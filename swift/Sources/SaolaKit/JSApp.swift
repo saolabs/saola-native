@@ -150,6 +150,24 @@ public enum JSBridge {
         return JS2.saola(try await JS2.await(r))
     }
 
+    /// `event`/`$event` của handler trong view: object kiểu DOM để mã TS dịch nguyên văn đọc `event.target.value`, gọi `preventDefault()`…
+    /// Native không có sự kiện DOM thật: `target.value`/`checked` là giá trị rỗng, các hàm là thao tác rỗng.
+    public static func event(value: String = "", checked: Bool = false) -> SaolaValue {
+        let noop = SaolaValue.function(SaolaFn { _ in .null })
+        var target = SaolaObject()
+        target["value"] = .string(value)
+        target["checked"] = .bool(checked)
+        var current = SaolaObject()
+        current["value"] = .string(value)
+        var e = SaolaObject()
+        e["target"] = .object(target)
+        e["currentTarget"] = .object(current)
+        e["preventDefault"] = noop
+        e["stopPropagation"] = noop
+        e["type"] = .string("")
+        return .object(e)
+    }
+
     /// Hằng/export không phải hàm.
     public static func value(_ v: JSVal) -> SaolaValue { JS2.saola(v) }
 
