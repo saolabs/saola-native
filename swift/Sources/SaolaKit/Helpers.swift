@@ -35,6 +35,10 @@ public func saolaLength(_ v: String) -> Double { Double(v.utf16.count) }
 
 public func saolaOr(_ a: SaolaValue, _ b: SaolaValue) -> SaolaValue { a == .null ? b : a }
 
+/// `a || b` / `a && b` của JS: trả về một trong hai toán hạng (b chỉ được tính khi cần).
+public func saolaLogicalOr(_ a: SaolaValue, _ b: @autoclosure () -> SaolaValue) -> SaolaValue { saolaTruthy(a) ? a : b() }
+public func saolaLogicalAnd(_ a: SaolaValue, _ b: @autoclosure () -> SaolaValue) -> SaolaValue { saolaTruthy(a) ? b() : a }
+
 public func saolaIncludes(_ a: SaolaValue, _ x: SaolaValue) -> Bool {
     switch a {
     case .array(let items): return items.contains(x)
