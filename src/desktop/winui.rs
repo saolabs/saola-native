@@ -209,10 +209,18 @@ fn build(node: &Node, parent: &Inherit, slot: Slot, context: &mut ViewContext<Wi
     }
 
     match node.tag {
-        "img" => match Image::new().source_file(&node.value) {
-            Ok(picture) if !node.value.is_empty() => shell.content(picture.stretch(Stretch::Uniform)).into(),
-            _ => shell.into(),
-        },
+        "img" => {
+            let stretch = match look.get("-sui-fit") {
+                "contain" => Stretch::Uniform,
+                "fill" => Stretch::Fill,
+                "none" => Stretch::None,
+                _ => Stretch::UniformToFill,
+            };
+            match Image::new().source_file(&node.value) {
+                Ok(picture) if !node.value.is_empty() => shell.content(picture.stretch(stretch)).into(),
+                _ => shell.into(),
+            }
+        }
         "button" => {
             let fill = background.unwrap_or(Color::transparent());
             let line = edge.unwrap_or(Color::transparent());
@@ -230,6 +238,17 @@ fn build(node: &Node, parent: &Inherit, slot: Slot, context: &mut ViewContext<Wi
                 .horizontal_alignment(HorizontalAlignment::Stretch)
                 .vertical_alignment(VerticalAlignment::Stretch)
                 .horizontal_content_alignment(if centered { HorizontalAlignment::Center } else { HorizontalAlignment::Left })
+                .is_enabled(!node.disabled)
+                .content(content);
+            if let Some(handler) = &node.on_click {
+                button = button.on_click(context.message(Message::Click(handler.clone())));
+            }
+            shell.content(button).into()
+        }
+        "a" if node.on_click.is_some() => {
+            let content = children(node, &look, &inherit, row, context);
+            let mut button = Button::new()
+                .padding(padding)
                 .is_enabled(!node.disabled)
                 .content(content);
             if let Some(handler) = &node.on_click {

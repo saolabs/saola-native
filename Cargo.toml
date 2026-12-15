@@ -9,7 +9,21 @@ readme = "README.md"
 description = "Native side of Saola apps: login tokens in the OS keychain for Tauri, and the GTK 4 / WinUI 3 runtime of native desktop apps"
 keywords = ["saola", "tauri", "keychain", "gtk4", "winui"]
 categories = ["os", "authentication", "gui"]
-include = ["/src/**", "/Cargo.toml", "/README.md", "/CHANGELOG.md", "/LICENSE"]
+include = [
+    "/src/**",
+    "/swift/Package.swift",
+    "/swift/Sources/**",
+    "/swift/Tests/**",
+    "/kotlin/build.gradle.kts",
+    "/kotlin/settings.gradle.kts",
+    "/kotlin/gradle.properties",
+    "/kotlin/saolakit/build.gradle.kts",
+    "/kotlin/saolakit/src/**",
+    "/Cargo.toml",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+]
 
 [features]
 default = ["tauri"]

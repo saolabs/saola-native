@@ -9,6 +9,7 @@ public struct NativeShell<Content: View>: View {
     private let background: Color?
     private let content: Content
     @Environment(\.saolaInsideRoot) private var insideRoot
+    @Environment(\.saolaInShell) private var inShell
     @Environment(\.colorScheme) private var colorScheme
     @State private var width: CGFloat = 0
 
@@ -16,8 +17,8 @@ public struct NativeShell<Content: View>: View {
     public init(
         title: String = "",
         padded: Bool = true,
-        scrollable: Bool = true,
         background: Color? = nil,
+        scrollable: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
@@ -28,7 +29,10 @@ public struct NativeShell<Content: View>: View {
     }
 
     public var body: some View {
-        if insideRoot {
+        if inShell {
+            // view con (component) trong một màn hình: chỉ là nội dung, khung/cuộn/nền/lớp phủ thuộc về màn hình ngoài cùng
+            content
+        } else if insideRoot {
             shellBody
         } else {
             NavigationStack { shellBody }
@@ -69,6 +73,11 @@ public struct NativeShell<Content: View>: View {
             // bề ngang cho `SaolaAdaptive` (`@media (min-width)`): đo không đụng tới bố cục
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             .environment(\.saolaWidth, width)
+            .environment(\.saolaInShell, true)
+            .overlayPreferenceValue(SaolaFixedKey.self) { items in
+                // như web: bàn phím phủ lên phần tử fixed (thanh dưới), không đẩy nó lên
+                ZStack { ForEach(items) { $0.view } }.ignoresSafeArea(.keyboard)
+            }
             .background((background ?? Color.clear).ignoresSafeArea())
             .preferredColorScheme(nil)
             #if os(iOS)
@@ -81,6 +90,18 @@ public struct NativeShell<Content: View>: View {
         } else {
             base.navigationTitle(title)
         }
+    }
+}
+
+private struct SaolaInShellKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Đã ở trong một `NativeShell`: `NativeShell` lồng nhau (view con) chỉ trả nội dung.
+    var saolaInShell: Bool {
+        get { self[SaolaInShellKey.self] }
+        set { self[SaolaInShellKey.self] = newValue }
     }
 }
 
@@ -120,5 +141,47 @@ private struct ClipToSafeArea: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+// MARK: - `position: fixed`
+
+struct SaolaFixedItem: Identifiable {
+    let id: UUID
+    let view: AnyView
+}
+
+struct SaolaFixedKey: PreferenceKey {
+    nonisolated(unsafe) static var defaultValue: [SaolaFixedItem] = []
+    static func reduce(value: inout [SaolaFixedItem], nextValue: () -> [SaolaFixedItem]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+/// Chỗ giữ của phần tử `position: fixed` trong luồng (0×0); nội dung thật được đưa lên lớp phủ của `NativeShell`,
+/// nên neo theo mép màn hình dù nằm sâu trong view con.
+private struct SaolaFixedAnchor<Content: View>: View {
+    @State private var id = UUID()
+    let content: Content
+    let alignment: Alignment
+    let edges: EdgeInsets
+    let fillWidth: Bool
+    let fillHeight: Bool
+
+    var body: some View {
+        let placed = content
+            .frame(maxWidth: fillWidth ? .infinity : nil, maxHeight: fillHeight ? .infinity : nil)
+            .padding(edges)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+        Color.clear
+            .frame(width: 0, height: 0)
+            .preference(key: SaolaFixedKey.self, value: [SaolaFixedItem(id: id, view: AnyView(placed))])
+    }
+}
+
+extension View {
+    /// CSS `position: fixed` với `top/right/bottom/left` (px); có cả hai mép đối nhau thì giãn theo trục đó.
+    public func saolaFixed(alignment: Alignment, top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat, fillWidth: Bool, fillHeight: Bool) -> some View {
+        SaolaFixedAnchor(content: self, alignment: alignment, edges: EdgeInsets(top: top, leading: leading, bottom: bottom, trailing: trailing), fillWidth: fillWidth, fillHeight: fillHeight)
     }
 }

@@ -53,6 +53,9 @@ fun saolaMap(v: SaolaValue, f: (SaolaValue) -> SaolaValue): SaolaValue = SaolaVa
 fun saolaFind(v: SaolaValue, f: (SaolaValue) -> Boolean): SaolaValue = saolaItems(v).firstOrNull(f) ?: SaolaValue.Null
 fun saolaSome(v: SaolaValue, f: (SaolaValue) -> Boolean): Boolean = saolaItems(v).any(f)
 fun saolaEvery(v: SaolaValue, f: (SaolaValue) -> Boolean): Boolean = saolaItems(v).all(f)
+/** `a.concat(…)` / `[...a, x]`: đối số là mảng thì trải ra, không thì thêm nguyên (như JS). */
+fun saolaConcat(v: SaolaValue, vararg rest: SaolaValue): SaolaValue =
+    SaolaValue.Arr(rest.fold(saolaItems(v)) { acc, x -> if (x is SaolaValue.Arr) acc + x.v else acc + x })
 
 /** `Number(x)`: chuỗi không đọc được thành số là `NaN` như JS. */
 fun saolaNumber(v: SaolaValue): Double = JS.num(v)

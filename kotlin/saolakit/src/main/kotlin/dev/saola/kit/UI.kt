@@ -53,7 +53,7 @@ fun SaolaTheme(content: @Composable () -> Unit) {
  * Layout hệ thống `_native.shell`: cuộn + vùng an toàn + nền phủ cả màn hình.
  */
 @Composable
-fun SaolaShell(title: String = "", padded: Boolean = true, background: Color? = null, content: @Composable ColumnScope.() -> Unit) {
+fun SaolaShell(title: String = "", padded: Boolean = true, background: Color? = null, scrollable: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val base = if (padded) MaterialTheme.typography.bodyLarge else TextStyle(fontSize = 16.sp, lineHeight = TextUnit.Unspecified, letterSpacing = 0.sp)
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
         ProvideTextStyle(base) {
@@ -62,7 +62,8 @@ fun SaolaShell(title: String = "", padded: Boolean = true, background: Color? = 
                     .fillMaxSize()
                     .background(background ?: MaterialTheme.colorScheme.background)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .verticalScroll(rememberScrollState())
+                    // scrollable = false: trang tự lo cuộn bên trong (Scaffold của saolaui), chiếm đúng cả màn hình
+                    .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
             ) {
                 if (padded) {
                     Column(Modifier.fillMaxWidth().padding(24.dp)) {

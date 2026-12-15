@@ -78,6 +78,10 @@ public func saolaMap(_ v: SaolaValue, _ f: (SaolaValue) -> SaolaValue) -> SaolaV
 public func saolaFind(_ v: SaolaValue, _ f: (SaolaValue) -> Bool) -> SaolaValue { saolaItems(v).first(where: f) ?? .null }
 public func saolaSome(_ v: SaolaValue, _ f: (SaolaValue) -> Bool) -> Bool { saolaItems(v).contains(where: f) }
 public func saolaEvery(_ v: SaolaValue, _ f: (SaolaValue) -> Bool) -> Bool { saolaItems(v).allSatisfy(f) }
+/// `a.concat(…)` / `[...a, x]`: đối số là mảng thì trải ra, không thì thêm nguyên (như JS).
+public func saolaConcat(_ v: SaolaValue, _ rest: SaolaValue...) -> SaolaValue {
+    .array(rest.reduce(saolaItems(v)) { acc, x in if case .array(let xs) = x { return acc + xs } else { return acc + [x] } })
+}
 
 /// `Number(x)`: chuỗi không đọc được thành số là `NaN` như JS.
 public func saolaNumber(_ v: SaolaValue) -> Double { JS.num(v) }

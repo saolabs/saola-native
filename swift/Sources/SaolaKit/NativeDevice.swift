@@ -20,12 +20,27 @@ public struct SaolaImage: View {
 
     public init(_ path: String) { self.path = path }
 
+    /// Đường dẫn tệp trên máy, hoặc địa chỉ ảnh của máy chủ (`https://…` / `/assets/…` so với `SaolaRoutes.apiURL`).
+    private var remote: URL? {
+        if path.hasPrefix("http://") || path.hasPrefix("https://") { return URL(string: path) }
+        guard path.hasPrefix("/"), !FileManager.default.fileExists(atPath: path), !SaolaRoutes.apiURL.isEmpty else { return nil }
+        return URL(string: SaolaRoutes.apiURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path)
+    }
+
     public var body: some View {
         #if os(iOS)
         if let image = UIImage(contentsOfFile: path) { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity) }
+        else if let url = remote { remoteImage(url) }
         #else
         if let image = NSImage(contentsOfFile: path) { Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity) }
+        else if let url = remote { remoteImage(url) }
         #endif
+    }
+
+    private func remoteImage(_ url: URL) -> some View {
+        AsyncImage(url: url) { phase in
+            if let image = phase.image { image.resizable().scaledToFit() } else { Color.clear }
+        }
     }
 }
 

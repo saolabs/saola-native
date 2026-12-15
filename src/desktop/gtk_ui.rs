@@ -2,13 +2,75 @@
 //! Bố cục (flex, gap, căn, max-width) thành thuộc tính widget; phần nhìn (màu, viền, padding…) đi thẳng vào CSS của GTK.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use adw::prelude::*;
 use gtk::{Align, Orientation, glib};
 
 use crate::app::{self, App, Ctx};
-use crate::node::{Handler, Look, Node};
+use crate::node::{Handler, Look, Node, color};
+
+static LOADED_FONT_DIRS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn register_font_dir(dir: &str) {
+    if dir.is_empty() {
+        return;
+    }
+    let mut guard = LOADED_FONT_DIRS.lock().unwrap();
+    let set = guard.get_or_insert_with(HashSet::new);
+    if !set.insert(dir.to_string()) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("otf")) {
+            register_font_file(&p);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn register_font_file(path: &std::path::Path) {
+    use std::ffi::c_void;
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFURLCreateFromFileSystemRepresentation(alloc: *const c_void, buffer: *const u8, buf_len: isize, is_dir: u8) -> *const c_void;
+        fn CFRelease(cf: *const c_void);
+    }
+    #[link(name = "CoreText", kind = "framework")]
+    unsafe extern "C" {
+        fn CTFontManagerRegisterFontsForURL(font_url: *const c_void, scope: u32, error: *mut *const c_void) -> bool;
+    }
+    let bytes = path.as_os_str().as_encoded_bytes();
+    unsafe {
+        let url = CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize, 0);
+        if !url.is_null() {
+            let _ = CTFontManagerRegisterFontsForURL(url, 1, std::ptr::null_mut());
+            CFRelease(url);
+        }
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn register_font_file(path: &std::path::Path) {
+    use std::ffi::CString;
+    unsafe extern "C" {
+        fn FcConfigAppFontAddFile(config: *mut std::ffi::c_void, file: *const std::ffi::c_char) -> i32;
+    }
+    if let Some(s) = path.to_str()
+        && let Ok(cs) = CString::new(s)
+    {
+        unsafe {
+            let _ = FcConfigAppFontAddFile(std::ptr::null_mut(), cs.as_ptr());
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn register_font_file(_path: &std::path::Path) {}
 
 /// Reset kiểu mặc định của theme: mọi thứ nhìn thấy đến từ CSS của app.
 const BASE: &str = "
@@ -26,6 +88,7 @@ enum Kind {
     Entry,
     Password,
     Image,
+    Svg,
 }
 
 #[derive(Default)]
@@ -33,6 +96,10 @@ struct Slot {
     ctx: Option<Ctx>,
     click: Option<Handler>,
     bind: Option<&'static str>,
+    svg_paths: String,
+    svg_color: (u8, u8, u8, u8),
+    svg_stroke: f64,
+    svg_filled: bool,
 }
 
 struct Live {
@@ -93,7 +160,11 @@ impl Sheet {
 
 /// Khai báo CSS mà GTK hiểu. `min-width/height`, `width/height` của web tính cả padding + viền; GTK thì không.
 fn gtk_css(look: &Look) -> String {
-    const PASS: &[&str] = &["color", "background-color", "opacity", "font-size", "font-weight", "font-style", "letter-spacing", "text-decoration-line", "text-transform", "box-shadow"];
+    const PASS: &[&str] = &[
+        "color", "background-color", "opacity", "font-size", "font-weight", "font-style",
+        "font-family", "font-variant-numeric", "line-height", "letter-spacing",
+        "text-decoration-line", "text-transform", "box-shadow",
+    ];
     let mut out = String::new();
     for (prop, value) in &look.0 {
         let pass = PASS.contains(prop)
@@ -117,9 +188,11 @@ fn gtk_css(look: &Look) -> String {
 
 fn kind_of(node: &Node, look: &Look) -> Kind {
     match node.tag {
+        _ if !look.get("-sui-svg").is_empty() => Kind::Svg,
         "input" | "textarea" if node.password => Kind::Password,
         "input" | "textarea" => Kind::Entry,
         "button" => Kind::Button,
+        "a" if node.on_click.is_some() => Kind::Button,
         "img" => Kind::Image,
         _ if node.text.is_some() && node.children.is_empty() => Kind::Label,
         _ if matches!(look.get("display"), "flex" | "inline-flex") && !look.get("flex-direction").starts_with("column") => Kind::Row,
@@ -154,8 +227,50 @@ fn create(key: String, kind: Kind) -> Live {
             button.connect_clicked(move |_| run_slot(&s, |s| s.click.clone()));
             button.upcast()
         }
-        Kind::Label => gtk::Label::builder().wrap(true).build().upcast(),
+        Kind::Label => {
+            let label = gtk::Label::builder().wrap(true).build();
+            let s = slot.clone();
+            label.connect_activate_link(move |_, uri| {
+                let slot = s.borrow();
+                if let Some(ctx) = &slot.ctx
+                    && let Some(route) = uri.strip_prefix("saola://")
+                {
+                    let c = ctx.clone();
+                    let r = route.to_string();
+                    c.spawn(Arc::new(move |ctx| ctx.navigate(&serde_json::Value::String(r.clone()))));
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            });
+            label.upcast()
+        }
         Kind::Image => gtk::Picture::new().upcast(),
+        Kind::Svg => {
+            let area = gtk::DrawingArea::new();
+            let s = slot.clone();
+            area.set_draw_func(move |_, cr, w, h| {
+                let slot = s.borrow();
+                let (a, r, g, b) = slot.svg_color;
+                cr.set_source_rgba(r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0, a as f64 / 255.0);
+                let size = (w.min(h) as f64).max(1.0);
+                let scale = size / 24.0;
+                cr.save().ok();
+                cr.translate((w as f64 - 24.0 * scale) * 0.5, (h as f64 - 24.0 * scale) * 0.5);
+                cr.scale(scale, scale);
+                cr.set_line_width(slot.svg_stroke);
+                cr.set_line_cap(gtk::cairo::LineCap::Round);
+                cr.set_line_join(gtk::cairo::LineJoin::Round);
+                for path_d in slot.svg_paths.split('|').filter(|p| !p.is_empty()) {
+                    draw_svg_path(cr, path_d);
+                    if slot.svg_filled {
+                        let _ = cr.fill_preserve();
+                    }
+                    let _ = cr.stroke();
+                }
+                cr.restore().ok();
+            });
+            area.upcast()
+        }
         Kind::Entry | Kind::Password => {
             let widget: gtk::Widget = if kind == Kind::Password { gtk::PasswordEntry::new().upcast() } else { gtk::Entry::new().upcast() };
             let editable = widget.clone().dynamic_cast::<gtk::Editable>().expect("ô nhập");
@@ -186,9 +301,21 @@ fn set_class(widget: &gtk::Widget, old: &mut Option<String>, new: Option<String>
 
 fn update(live: &mut Live, node: &Node, parent: Parent, ctx: &Ctx, sheet: &mut Sheet) {
     let look = Look(node.style.resolve(sheet.dark));
+    register_font_dir(look.get("-sui-font-dir"));
+    let svg_color = color(look.get("color")).unwrap_or((255, 26, 27, 31));
+    let svg_stroke = look.px("-sui-stroke-width").unwrap_or(2.0);
+    let svg_filled = look.get("-sui-filled") == "true";
     {
         let mut slot = live.slot.borrow_mut();
-        *slot = Slot { ctx: Some(ctx.clone()), click: node.on_click.clone(), bind: node.bind };
+        *slot = Slot {
+            ctx: Some(ctx.clone()),
+            click: node.on_click.clone(),
+            bind: node.bind,
+            svg_paths: look.get("-sui-svg").to_string(),
+            svg_color,
+            svg_stroke,
+            svg_filled,
+        };
     }
     // phần nhìn. `Clamp` chỉ canh bề rộng: kiểu đặt lên widget bên trong.
     let styled: gtk::Widget = match (live.widget.is::<adw::Clamp>(), &live.inner) {
@@ -222,6 +349,9 @@ fn update(live: &mut Live, node: &Node, parent: Parent, ctx: &Ctx, sheet: &mut S
     w.set_valign(valign);
     w.set_visible(look.get("display") != "none");
     w.set_sensitive(!node.disabled);
+    if look.get("overflow") == "hidden" {
+        w.set_overflow(gtk::Overflow::Hidden);
+    }
 
     let text_align = match look.get("text-align") {
         "" => parent.text_align,
@@ -237,9 +367,25 @@ fn update(live: &mut Live, node: &Node, parent: Parent, ctx: &Ctx, sheet: &mut S
         Kind::Label => {
             let label = live.widget.downcast_ref::<gtk::Label>().expect("nhãn");
             let text = node.text.as_deref().unwrap_or_default();
-            if label.text() != text {
+            if look.get("-sui-markup") == "true" {
+                label.set_markup(text);
+            } else if label.text() != text {
                 label.set_text(text);
             }
+            if let Some(max_lines) = look.px("-sui-max-lines") {
+                let n = max_lines as i32;
+                label.set_lines(n);
+                label.set_single_line_mode(n == 1);
+            } else {
+                label.set_lines(-1);
+                label.set_single_line_mode(false);
+            }
+            label.set_ellipsize(if look.get("-sui-ellipsis") == "true" {
+                gtk::pango::EllipsizeMode::End
+            } else {
+                gtk::pango::EllipsizeMode::None
+            });
+            label.set_selectable(look.get("-sui-selectable") == "true");
             let x = match text_align {
                 "center" => 0.5,
                 "right" | "end" => 1.0,
@@ -250,10 +396,25 @@ fn update(live: &mut Live, node: &Node, parent: Parent, ctx: &Ctx, sheet: &mut S
         }
         Kind::Image => {
             let picture = live.widget.downcast_ref::<gtk::Picture>().expect("ảnh");
+            let fit = match look.get("-sui-fit") {
+                "contain" => gtk::ContentFit::Contain,
+                "fill" => gtk::ContentFit::Fill,
+                "none" => gtk::ContentFit::ScaleDown,
+                _ => gtk::ContentFit::Cover,
+            };
+            picture.set_content_fit(fit);
             let path = std::path::PathBuf::from(&node.value);
             if picture.file().and_then(|f| f.path()).as_ref() != Some(&path) {
                 picture.set_filename(Some(path));
             }
+        }
+        Kind::Svg => {
+            let area = live.widget.downcast_ref::<gtk::DrawingArea>().expect("svg");
+            let w = look.px("width").unwrap_or(24.0) as i32;
+            let h = look.px("height").unwrap_or(24.0) as i32;
+            area.set_content_width(w.max(1));
+            area.set_content_height(h.max(1));
+            area.queue_draw();
         }
         Kind::Entry | Kind::Password => {
             live.widget.set_property("placeholder-text", &node.placeholder);
@@ -440,4 +601,231 @@ fn build(application: &adw::Application, app: App) {
         }
     });
     window.present();
+}
+
+fn draw_svg_path(cr: &gtk::cairo::Context, d: &str) {
+    let chars: Vec<char> = d.chars().collect();
+    let mut i = 0usize;
+    let skip_sep = |i: &mut usize| {
+        while *i < chars.len() && (chars[*i].is_ascii_whitespace() || chars[*i] == ',') {
+            *i += 1;
+        }
+    };
+    let next_num = |i: &mut usize| -> Option<f64> {
+        skip_sep(i);
+        let s = *i;
+        if *i < chars.len() && matches!(chars[*i], '+' | '-') {
+            *i += 1;
+        }
+        let mut dot = false;
+        while *i < chars.len() {
+            let c = chars[*i];
+            if c.is_ascii_digit() {
+                *i += 1;
+            } else if c == '.' && !dot {
+                dot = true;
+                *i += 1;
+            } else {
+                break;
+            }
+        }
+        if *i > s {
+            chars[s..*i].iter().collect::<String>().parse().ok()
+        } else {
+            *i = s;
+            None
+        }
+    };
+    let next_flag = |i: &mut usize| -> Option<bool> {
+        skip_sep(i);
+        if *i < chars.len() && matches!(chars[*i], '0' | '1') {
+            let v = chars[*i] == '1';
+            *i += 1;
+            Some(v)
+        } else {
+            None
+        }
+    };
+    let mut cmd = 'M';
+    let (mut cx, mut cy) = (0.0f64, 0.0f64);
+    let (mut sx, mut sy) = (0.0f64, 0.0f64);
+    let (mut lc, mut lq): (Option<(f64, f64)>, Option<(f64, f64)>) = (None, None);
+    cr.new_path();
+    while i < chars.len() {
+        skip_sep(&mut i);
+        if i >= chars.len() {
+            break;
+        }
+        if "MmLlHhVvCcSsQqTtAaZz".contains(chars[i]) {
+            cmd = chars[i];
+            i += 1;
+            if matches!(cmd, 'Z' | 'z') {
+                cr.close_path();
+                cx = sx;
+                cy = sy;
+                lc = None;
+                lq = None;
+                continue;
+            }
+        } else if cmd == 'M' {
+            cmd = 'L';
+        } else if cmd == 'm' {
+            cmd = 'l';
+        }
+        let rel = cmd.is_ascii_lowercase();
+        let (ox, oy) = if rel { (cx, cy) } else { (0.0, 0.0) };
+        match cmd.to_ascii_uppercase() {
+            'M' => {
+                let (Some(x), Some(y)) = (next_num(&mut i), next_num(&mut i)) else { break };
+                cx = x + ox;
+                cy = y + oy;
+                sx = cx;
+                sy = cy;
+                cr.move_to(cx, cy);
+                lc = None;
+                lq = None;
+            }
+            'L' => {
+                let (Some(x), Some(y)) = (next_num(&mut i), next_num(&mut i)) else { break };
+                cx = x + ox;
+                cy = y + oy;
+                cr.line_to(cx, cy);
+                lc = None;
+                lq = None;
+            }
+            'H' => {
+                let Some(x) = next_num(&mut i) else { break };
+                cx = x + ox;
+                cr.line_to(cx, cy);
+                lc = None;
+                lq = None;
+            }
+            'V' => {
+                let Some(y) = next_num(&mut i) else { break };
+                cy = y + oy;
+                cr.line_to(cx, cy);
+                lc = None;
+                lq = None;
+            }
+            'C' => {
+                let (Some(x1), Some(y1), Some(x2), Some(y2), Some(x), Some(y)) = (
+                    next_num(&mut i), next_num(&mut i), next_num(&mut i), next_num(&mut i), next_num(&mut i), next_num(&mut i),
+                ) else { break };
+                let (c2x, c2y) = (x2 + ox, y2 + oy);
+                cx = x + ox;
+                cy = y + oy;
+                cr.curve_to(x1 + ox, y1 + oy, c2x, c2y, cx, cy);
+                lc = Some((c2x, c2y));
+                lq = None;
+            }
+            'S' => {
+                let (Some(x2), Some(y2), Some(x), Some(y)) = (next_num(&mut i), next_num(&mut i), next_num(&mut i), next_num(&mut i)) else { break };
+                let (c1x, c1y) = lc.map_or((cx, cy), |(px, py)| (2.0 * cx - px, 2.0 * cy - py));
+                let (c2x, c2y) = (x2 + ox, y2 + oy);
+                cx = x + ox;
+                cy = y + oy;
+                cr.curve_to(c1x, c1y, c2x, c2y, cx, cy);
+                lc = Some((c2x, c2y));
+                lq = None;
+            }
+            'Q' => {
+                let (Some(x1), Some(y1), Some(x), Some(y)) = (next_num(&mut i), next_num(&mut i), next_num(&mut i), next_num(&mut i)) else { break };
+                let (qx, qy) = (x1 + ox, y1 + oy);
+                let (nx, ny) = (x + ox, y + oy);
+                cr.curve_to(cx + 2.0 / 3.0 * (qx - cx), cy + 2.0 / 3.0 * (qy - cy), nx + 2.0 / 3.0 * (qx - nx), ny + 2.0 / 3.0 * (qy - ny), nx, ny);
+                cx = nx;
+                cy = ny;
+                lq = Some((qx, qy));
+                lc = None;
+            }
+            'T' => {
+                let (Some(x), Some(y)) = (next_num(&mut i), next_num(&mut i)) else { break };
+                let (qx, qy) = lq.map_or((cx, cy), |(px, py)| (2.0 * cx - px, 2.0 * cy - py));
+                let (nx, ny) = (x + ox, y + oy);
+                cr.curve_to(cx + 2.0 / 3.0 * (qx - cx), cy + 2.0 / 3.0 * (qy - cy), nx + 2.0 / 3.0 * (qx - nx), ny + 2.0 / 3.0 * (qy - ny), nx, ny);
+                cx = nx;
+                cy = ny;
+                lq = Some((qx, qy));
+                lc = None;
+            }
+            'A' => {
+                let (Some(rx0), Some(ry0), Some(rot), Some(large), Some(sweep), Some(x), Some(y)) = (
+                    next_num(&mut i), next_num(&mut i), next_num(&mut i), next_flag(&mut i), next_flag(&mut i), next_num(&mut i), next_num(&mut i),
+                ) else { break };
+                let (nx, ny) = (x + ox, y + oy);
+                svg_arc(cr, cx, cy, nx, ny, rx0, ry0, rot, large, sweep);
+                cx = nx;
+                cy = ny;
+                lc = None;
+                lq = None;
+            }
+            _ => break,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn svg_arc(cr: &gtk::cairo::Context, ax: f64, ay: f64, bx: f64, by: f64, rx0: f64, ry0: f64, rot: f64, large: bool, sweep: bool) {
+    let (mut rx, mut ry) = (rx0.abs(), ry0.abs());
+    if (ax - bx).abs() < 1e-9 && (ay - by).abs() < 1e-9 {
+        return;
+    }
+    if rx == 0.0 || ry == 0.0 {
+        cr.line_to(bx, by);
+        return;
+    }
+    let phi = rot.to_radians();
+    let (cos_p, sin_p) = (phi.cos(), phi.sin());
+    let (dx, dy) = ((ax - bx) * 0.5, (ay - by) * 0.5);
+    let x1 = cos_p * dx + sin_p * dy;
+    let y1 = -sin_p * dx + cos_p * dy;
+    let lambda = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry);
+    if lambda > 1.0 {
+        let s = lambda.sqrt();
+        rx *= s;
+        ry *= s;
+    }
+    let num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
+    let den = rx * rx * y1 * y1 + ry * ry * x1 * x1;
+    let mut coef = if den == 0.0 { 0.0 } else { (num / den).max(0.0).sqrt() };
+    if large == sweep {
+        coef = -coef;
+    }
+    let cxp = coef * rx * y1 / ry;
+    let cyp = -coef * ry * x1 / rx;
+    let cx = cos_p * cxp - sin_p * cyp + (ax + bx) * 0.5;
+    let cy = sin_p * cxp + cos_p * cyp + (ay + by) * 0.5;
+    let angle = |ux: f64, uy: f64, vx: f64, vy: f64| -> f64 {
+        let dot = ux * vx + uy * vy;
+        let len = (ux * ux + uy * uy).sqrt() * (vx * vx + vy * vy).sqrt();
+        let mut ang = if len == 0.0 { 0.0 } else { (dot / len).clamp(-1.0, 1.0).acos() };
+        if ux * vy - uy * vx < 0.0 {
+            ang = -ang;
+        }
+        ang
+    };
+    let theta1 = angle(1.0, 0.0, (x1 - cxp) / rx, (y1 - cyp) / ry);
+    let mut delta = angle((x1 - cxp) / rx, (y1 - cyp) / ry, (-x1 - cxp) / rx, (-y1 - cyp) / ry);
+    if !sweep && delta > 0.0 {
+        delta -= 2.0 * std::f64::consts::PI;
+    }
+    if sweep && delta < 0.0 {
+        delta += 2.0 * std::f64::consts::PI;
+    }
+    let segs = (delta.abs() / (std::f64::consts::FRAC_PI_2)).ceil().max(1.0) as usize;
+    let step = delta / segs as f64;
+    let t = (4.0 / 3.0) * (step * 0.25).tan();
+    let mut th = theta1;
+    let map = |ex: f64, ey: f64| -> (f64, f64) {
+        (cos_p * rx * ex - sin_p * ry * ey + cx, sin_p * rx * ex + cos_p * ry * ey + cy)
+    };
+    for _ in 0..segs {
+        let (c1, s1) = (th.cos(), th.sin());
+        let (c2, s2) = ((th + step).cos(), (th + step).sin());
+        let p1 = map(c1 - t * s1, s1 + t * c1);
+        let p2 = map(c2 + t * s2, s2 - t * c2);
+        let pe = map(c2, s2);
+        cr.curve_to(p1.0, p1.1, p2.0, p2.1, pe.0, pe.1);
+        th += step;
+    }
 }

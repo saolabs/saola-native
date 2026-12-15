@@ -213,6 +213,18 @@ public enum SaolaHttp {
         return payload
     }
 
+    /// Dữ liệu dùng chung của một context từ máy chủ (`GET /_saola/context/<context>`, như client web khi đổi context):
+    /// `systemData.__site` thành `SaolaApp.site()` (logo, tên website…). Lỗi mạng thì giữ như cũ.
+    public static func syncContext(_ context: String) async {
+        let base = SaolaRoutes.apiURL
+        guard !base.isEmpty,
+              case .object(let root)? = try? await request("GET", "\(base)/_saola/context/\(context)"),
+              case .object(let system) = root["systemData"] ?? SaolaValue.null,
+              let site = system["__site"], site != .null else { return }
+        SaolaApp.setSite(site)
+        SaolaAppState.shared.bumpLocale()
+    }
+
     static func isAPI(_ url: String) -> Bool { !SaolaRoutes.apiURL.isEmpty && url.hasPrefix(SaolaRoutes.apiURL) }
 
     private static func buildURL(_ url: String, method: String, body: SaolaValue) -> URL? {
