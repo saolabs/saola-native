@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Layout hệ thống `_native.shell` (§2.2 ưu tiên 4): khung điều hướng + cuộn + lề + đặt tiêu đề. Dùng khi view web có `@extends`
 /// mà không có layout native; nội dung các `@block` của trang đi vào `content`.
@@ -12,6 +15,10 @@ public struct NativeShell<Content: View>: View {
     @Environment(\.saolaInShell) private var inShell
     @Environment(\.colorScheme) private var colorScheme
     @State private var width: CGFloat = 0
+    /// Nền do nội dung báo lên (`saolaPageBackground`, vd. Theme của saolaui): phủ cả vùng thanh điều hướng và phần trống dưới đáy.
+    @State private var pageBackground: Color?
+    /// Trang tự vẽ thanh trên (`saolaOwnsTopBar`, vd. TopAppBar của saolaui): ẩn thanh điều hướng của hệ thống.
+    @State private var ownsTopBar = false
 
     /// `padded: false` khi dự án có CSS riêng (lề, nền, cỡ chữ do CSS quyết định); `background` là nền của `html`/`body`, phủ cả màn hình.
     public init(
@@ -78,11 +85,14 @@ public struct NativeShell<Content: View>: View {
                 // như web: bàn phím phủ lên phần tử fixed (thanh dưới), không đẩy nó lên
                 ZStack { ForEach(items) { $0.view } }.ignoresSafeArea(.keyboard)
             }
-            .background((background ?? Color.clear).ignoresSafeArea())
+            .onPreferenceChange(SaolaPageBackgroundKey.self) { pageBackground = $0 }
+            .onPreferenceChange(SaolaOwnsTopBarKey.self) { ownsTopBar = $0 }
+            .background((pageBackground ?? background ?? Color.clear).ignoresSafeArea())
             .preferredColorScheme(nil)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(padded ? .automatic : .hidden, for: .navigationBar)
+            .toolbar(ownsTopBar ? .hidden : .automatic, for: .navigationBar)
             .toolbarColorScheme(colorScheme, for: .navigationBar)
             #endif
         if title.isEmpty {
@@ -92,6 +102,47 @@ public struct NativeShell<Content: View>: View {
         }
     }
 }
+
+public struct SaolaPageBackgroundKey: PreferenceKey {
+    public static let defaultValue: Color? = nil
+    public static func reduce(value: inout Color?, nextValue: () -> Color?) {
+        // view ngoài cùng thắng: preference của view sau chỉ lấp chỗ trống
+        if value == nil { value = nextValue() }
+    }
+}
+
+extension View {
+    /// Màu nền cho cả màn hình chứa view này (vỏ `NativeShell` tô nó dưới thanh điều hướng và vùng an toàn).
+    public func saolaPageBackground(_ color: Color?) -> some View {
+        preference(key: SaolaPageBackgroundKey.self, value: color)
+    }
+}
+
+public struct SaolaOwnsTopBarKey: PreferenceKey {
+    public static let defaultValue = false
+    public static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+extension View {
+    /// View này là thanh trên của màn hình: vỏ `NativeShell` ẩn thanh điều hướng của hệ thống (iOS).
+    public func saolaOwnsTopBar(_ owns: Bool = true) -> some View {
+        preference(key: SaolaOwnsTopBarKey.self, value: owns)
+    }
+}
+
+#if os(iOS)
+/// Thanh điều hướng bị ẩn thì UIKit tắt luôn cử chỉ vuốt từ mép trái để quay lại; bật lại khi còn màn để quay về.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
+    }
+}
+#endif
 
 private struct SaolaInShellKey: EnvironmentKey {
     static let defaultValue = false

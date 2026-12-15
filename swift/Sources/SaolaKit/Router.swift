@@ -199,12 +199,19 @@ public final class SaolaRouter: ObservableObject {
 }
 
 private struct InsideRootKey: EnvironmentKey { static let defaultValue = false }
+private struct CanGoBackKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
     /// Đã nằm trong `SaolaRoot` (có `NavigationStack` rồi): `NativeShell` không bọc thêm.
     var saolaInsideRoot: Bool {
         get { self[InsideRootKey.self] }
         set { self[InsideRootKey.self] = newValue }
+    }
+
+    /// Màn này được đẩy lên trên một màn khác (`SaolaRouter.back()` quay về được): thanh trên tự vẽ của trang hiện nút back.
+    public var saolaCanGoBack: Bool {
+        get { self[CanGoBackKey.self] }
+        set { self[CanGoBackKey.self] = newValue }
     }
 }
 
@@ -227,7 +234,7 @@ public struct SaolaRoot: View {
         return NavigationStack(path: $router.path) {
             screen(root)
                 .id(root.name)
-                .navigationDestination(for: SaolaRoute.self) { screen($0) }
+                .navigationDestination(for: SaolaRoute.self) { screen($0).environment(\.saolaCanGoBack, true) }
         }
         .environment(\.saolaInsideRoot, true)
     }
