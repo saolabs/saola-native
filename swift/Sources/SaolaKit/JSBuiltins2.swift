@@ -435,10 +435,16 @@ extension JS2 {
         }
         def(D, "now") { _, _ in .num(SaolaApp.clock().rounded(.down)) }
         def(D, "parse") { _, a in .num(JDate.parse(try str(arg(a, 0))) ?? .nan) }
+        // tách từng bước: biểu thức gộp làm trình kiểm kiểu Swift quá giờ trên máy chậm
+        func utcMake(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int, _ sec: Int, _ ms: Int) -> Double {
+            let month: Int = (mo % 12 + 12) % 12 + 1
+            let days: Int = JDate.daysFromCivil(y + JDate.floorDiv(mo, 12), month, 1) + d - 1
+            let msOfDay: Int = h * 3_600_000 + mi * 60_000 + sec * 1000 + ms
+            return Double(days) * 86_400_000 + Double(msOfDay)
+        }
         def(D, "UTC") { _, a in
             func p(_ i: Int, _ d: Int) throws -> Int { i < a.count ? Int(try num(a[i])) : d }
-            let days = JDate.daysFromCivil(try p(0, 1970) + JDate.floorDiv(try p(1, 0), 12), JDate.floorDiv(try p(1, 0), 12) * 0 + ((try p(1, 0)) % 12 + 12) % 12 + 1, 1) + (try p(2, 1)) - 1
-            return .num(Double(days) * 86_400_000 + Double((try p(3, 0)) * 3_600_000 + (try p(4, 0)) * 60_000 + (try p(5, 0)) * 1000 + (try p(6, 0))))
+            return .num(utcMake(try p(0, 1970), try p(1, 0), try p(2, 1), try p(3, 0), try p(4, 0), try p(5, 0), try p(6, 0)))
         }
         func me(_ t: JSVal) throws -> JSDate { if case .obj(let d as JSDate) = t { return d }; throw typeError("this is not a Date object.") }
         def(proto, "getTime") { t, _ in .num(try me(t).ms) }
@@ -482,10 +488,6 @@ extension JS2 {
         setter("setSeconds") { p, v in if let s = v.first { p.second = s }; if v.count > 1 { p.ms = v[1] } }
         setter("setMilliseconds") { p, v in if let m = v.first { p.ms = m } }
         // setter UTC: cùng ý với bản địa phương nhưng không qua múi giờ
-        func utcMake(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int, _ sec: Int, _ ms: Int) -> Double {
-            let days = JDate.daysFromCivil(y + JDate.floorDiv(mo, 12), (mo % 12 + 12) % 12 + 1, 1) + d - 1
-            return Double(days) * 86_400_000 + Double(h * 3_600_000 + mi * 60_000 + sec * 1000 + ms)
-        }
         func utcSetter(_ name: String, _ apply: @escaping (inout UTC, [Int]) -> Void) {
             def(proto, name) { t, a in
                 let d = try me(t)

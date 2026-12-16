@@ -134,6 +134,15 @@ final class JSRuntimeTests: XCTestCase {
         XCTAssertEqual(s(try m(d, "toISOString")), "1970-02-01T00:00:00.000Z")
     }
 
+    func testDateUTCMatchesJS() throws {
+        let D = try JS2.global("Date")
+        // Date.UTC(2026, 11, 15, 10, 30, 5, 7) = 1797330605007 (node); tháng tràn/âm cuộn năm như JS
+        func utc(_ a: Double...) throws -> Double { guard case .num(let v) = try JS2.callMethod(D, "UTC", a.map { .num($0) }) else { return .nan }; return v }
+        XCTAssertEqual(try utc(2026, 11, 15, 10, 30, 5, 7), 1_797_330_605_007)
+        XCTAssertEqual(try utc(2026, 12), try utc(2027, 0))
+        XCTAssertEqual(try utc(2026, -1), try utc(2025, 11))
+    }
+
     func testAppBridgeUsesTheRealServices() throws {
         let app = try JS2.global("App")
         XCTAssertEqual(s(try JS2.callMethod(try JS2.get(app, "Helper"), "strtoupper", [.str("ab")])), "AB")
