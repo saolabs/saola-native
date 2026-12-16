@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+- **Breaking**: the iOS/Android runtimes are renamed so "kit" means only the server crate `saola-kit`: Swift module `SaolaKit` → `SaolaNative`, Kotlin module `saolakit` → `saolanative`, package `dev.saola.kit` → `dev.saola.saolanative` (`dev.saola.native` is refused by Android: `native` is a Java keyword). Code from `saola-compiler` 0.0.8+ (current source) imports the new names; an app's hand-written `SaolaNativeActivity.kt` and `settings.gradle.kts` need the same rename.
+- **Breaking**: the Tauri commands moved to the new crate `saola-tauri`; the `tauri` feature is gone and no feature is on by default. The keychain they use is public here as `saola_native::keychain`.
+- Rust apps name the dependency `saola-native` (the `saolakit` alias is no longer used); generated desktop code imports `saola_native`.
+
 ## 0.3.1
 - `App.Native.*` on every native runtime (iOS, macOS, Android, Linux, Windows): notifications, files, image picker and camera, audio record and play, text to speech, clipboard, share, links, contacts, location, biometrics, motion, vibration, torch, keep-awake and device status. A platform without a feature answers `{ ok: false, error }` instead of failing.
 - Width media queries: the runtimes report the window width so views compiled by `saola-compiler` 0.0.8 can choose a layout (`SaolaAdaptive` in SwiftUI, `Ctx::width()` on desktop). WinUI has no resize event yet and always uses the wide layout.

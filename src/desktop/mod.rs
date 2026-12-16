@@ -1,5 +1,5 @@
-//! Runtime desktop native (feature `desktop`), được xuất ở gốc crate; vỏ app đổi tên crate thành `saolakit`.
-//! SaolaKit desktop: giá trị kiểu JS (`js`), dịch vụ `App.*` (`app`), cây giao diện (`node`) và bộ dựng widget của từng hệ.
+//! Runtime desktop native (feature `desktop`), được xuất ở gốc crate; vỏ app đổi tên crate thành `saolanative`.
+//! SaolaNative desktop: giá trị kiểu JS (`js`), dịch vụ `App.*` (`app`), cây giao diện (`node`) và bộ dựng widget của từng hệ.
 
 pub mod app;
 pub mod js;

@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::js;
 use crate::node::{Handler, Node};
-use crate::store;
+use crate::keychain as store;
 
 /// Khoá riêng, khác khoá của bản Tauri cùng app id (định dạng khác nhau).
 const KEY: &str = "saola.desktop";

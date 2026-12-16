@@ -1,35 +1,23 @@
-//! The native side of Saola apps. Two features:
+//! The native side of Saola apps:
 //!
-//! - `tauri` (default): Tauri commands that keep login tokens in the OS keychain, described below.
-//! - `desktop`: SaolaKit, the runtime of native desktop apps (GTK 4 on Linux, WinUI 3 on Windows, no WebView), called by the
-//!   code `rust-saoc native-build --emit=rust` generates. The app shell renames this crate to `saolakit`.
+//! - [`keychain`]: login tokens in the operating system's keychain (Keychain on macOS and iOS, Credential Manager on
+//!   Windows, Secret Service on Linux, Android Keystore), never in script-readable storage. Tauri apps reach it through
+//!   the `saola-tauri` crate.
+//! - `desktop` feature: SaolaNative, the runtime of native desktop apps (GTK 4 on Linux, WinUI 3 on Windows, no WebView),
+//!   called by the code `rust-saoc native-build --emit=rust` generates.
 //!
-//! # Tauri
+//! The Swift (`swift/`, module `SaolaNative`) and Kotlin (`kotlin/saolanative`, package `dev.saola.saolanative`) runtimes of
+//! iOS and Android apps ship in this crate's source too; `saola:build` compiles them into the app.
 //!
-//! The login tokens of a `@saolabs/client` bearer session live in the operating system's keychain
-//! (Keychain on macOS and iOS, Credential Manager on Windows, Secret Service on Linux, Android Keystore), never in
-//! script-readable storage. The page talks to three commands, `secure_get`, `secure_set` and `secure_delete`; the client's
-//! `KeychainTokenStorage` calls them when it finds `__TAURI_INTERNALS__`.
-//!
-//! ```ignore
-//! tauri::Builder::default()
-//!     .invoke_handler(tauri::generate_handler![
-//!         saola_native::secure_get,
-//!         saola_native::secure_set,
-//!         saola_native::secure_delete,
-//!     ])
-//! ```
-//!
-//! Entries are filed under the app's Tauri identifier, so two apps never see each other's tokens. Only keys that start with
-//! `saola.` are accepted, so a call cannot reach any other entry. Where no keychain exists the commands return an error and
-//! the client keeps the session in memory for that run.
+//! Only keys that start with `saola.` are accepted, so a call cannot reach any other entry. Where no keychain exists the
+//! functions return an error and never fall back to plain files.
 
-/// The only keys the commands touch.
+/// The only keys the keychain functions touch.
 const PREFIX: &str = "saola.";
 const MAX_KEY: usize = 64;
 
 /// A key is accepted when it starts with `saola.` and is at most 64 bytes.
-fn valid_key(key: &str) -> bool {
+pub fn valid_key(key: &str) -> bool {
     key.starts_with(PREFIX) && key.len() <= MAX_KEY
 }
 
@@ -37,40 +25,18 @@ fn valid_key(key: &str) -> bool {
 /// early that the store is unavailable. Does nothing on other platforms.
 pub fn init() {
     #[cfg(target_os = "android")]
-    store::android_ready();
+    keychain::android_ready();
 }
-
-#[cfg(feature = "tauri")]
-pub mod commands {
-    use super::store;
-    use tauri::AppHandle;
-
-    #[tauri::command]
-    pub fn secure_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
-        store::get(&app.config().identifier, &key)
-    }
-
-    #[tauri::command]
-    pub fn secure_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
-        store::set(&app.config().identifier, &key, &value)
-    }
-
-    #[tauri::command]
-    pub fn secure_delete(app: AppHandle, key: String) -> Result<(), String> {
-        store::delete(&app.config().identifier, &key)
-    }
-
-}
-#[cfg(feature = "tauri")]
-pub use commands::{secure_delete, secure_get, secure_set};
 
 #[cfg(feature = "desktop")]
 mod desktop;
 #[cfg(feature = "desktop")]
 pub use desktop::{App, Ctx, Handler, Node, Screen, Style, Value, app, js, json, node, report, run};
 
+/// The OS keychain (Android Keystore on Android), used by the desktop runtime and by the Tauri commands in `saola-tauri`.
+/// `service` is the app identifier, so two apps never share entries; keys must pass [`valid_key`].
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android"))]
-mod store {
+pub mod keychain {
     use super::{MAX_KEY, PREFIX, valid_key};
 
     #[cfg(target_os = "android")]
@@ -118,7 +84,7 @@ mod store {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android")))]
-mod store {
+pub mod keychain {
     const NONE: &str = "keychain unavailable on this platform";
     pub fn get(_: &str, _: &str) -> Result<Option<String>, String> { Err(NONE.into()) }
     pub fn set(_: &str, _: &str, _: &str) -> Result<(), String> { Err(NONE.into()) }
@@ -144,7 +110,7 @@ mod key_tests {
 
 #[cfg(all(test, any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 mod tests {
-    use super::store;
+    use super::keychain as store;
 
     #[test]
     fn round_trips_through_the_os_keychain_and_rejects_foreign_keys() {

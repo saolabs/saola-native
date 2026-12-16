@@ -1,56 +1,18 @@
 # saola-native
 
-The native side of Saola apps. Two features:
+The native runtime of Saola apps:
 
-- `tauri` (default): login tokens for apps built with Tauri, described below.
-- `desktop`: [native desktop apps](#native-desktop-apps) without a WebView (GTK 4 on Linux, WinUI 3 on Windows).
-
-## Tauri
-
-For apps built with Tauri, login tokens go to the operating system's secure store
-(macOS/iOS Keychain, Windows Credential Manager, Linux Secret Service, **Android Keystore**).
-Pure Rust — no Kotlin/Java sources and no Android SDK needed to depend on it.
-
-```bash
-cargo add saola-native
-```
-
-Needs Rust 1.99 or newer. `tauri init` pins `rust-version = "1.92"` in the app's `Cargo.toml`; raise it to `1.99` (or `cargo add saola-native --ignore-rust-version`). `cargo run -- saola:add native` (saola-kit) does the Tauri setup and this step for you.
-
-```rust
-// src/lib.rs of the Tauri app
-tauri::Builder::default()
-    .invoke_handler(tauri::generate_handler![
-        saola_native::secure_get,
-        saola_native::secure_set,
-        saola_native::secure_delete,
-    ])
-```
-
-The client side is `KeychainTokenStorage` in `@saolabs/client` (it calls these three commands through `__TAURI_INTERNALS__`).
-
-### Verified
-
-macOS (Tauri 2 `.app`), the iOS Simulator (iOS 27) and an Android emulator (API 35): the page, through `KeychainTokenStorage` from `@saolabs/client`, writes a token, reads it back through a second instance (so the in-memory copy cannot answer), is refused a key outside `saola.`, and clears it. Windows and Linux use the same crate (`keyring`) and have not been run here.
-
-### Rules
-
-- The keychain *service* is the Tauri app identifier, so two apps never share entries.
-- Keys must start with `saola.` and be at most 64 characters; anything else is rejected.
-- On a platform without a secure store the commands return an error — they never fall back to plain files.
-
-### Android
-
-The Keystore is reached over JNI by `android-keyring`, registered on first use (`saola_native::init()` does it early if you prefer; it is optional and does nothing elsewhere).
-Verified on an Android 15 emulator (API 35, arm64, Google APIs): the same write / read-back / foreign-key / clear round trip passes through the Android Keystore. Not yet tried on a physical device, or whether a token survives an app restart on Android.
+- **iOS / Android**: the SwiftUI runtime (`swift/`, module `SaolaNative`) and the Compose runtime (`kotlin/saolanative`, package `dev.saola.saolanative`) that code from `rust-saoc native-build` runs on. `saola:build` compiles them into the app.
+- **Desktop** (`desktop` feature): [native desktop apps](#native-desktop-apps) without a WebView (GTK 4 on Linux, WinUI 3 on Windows).
+- **Keychain** (`saola_native::keychain`): login tokens in the OS secure store. Tauri apps use it through [`saola-tauri`](https://crates.io/crates/saola-tauri).
 
 ## Native desktop apps
 
 You do not write screens against this crate. `rust-saoc native-build --emit=rust` (`saola-compiler` 0.0.7 or later)
-generates them from `.sao` views and their CSS, and the generated code calls it under the name `saolakit`:
+generates them from `.sao` views and their CSS, and the generated code calls it under the name `saolanative`:
 
 ```toml
-saolakit = { package = "saola-native", version = "0.3", default-features = false, features = ["desktop"] }
+saola-native = { version = "0.3", default-features = false, features = ["desktop"] }
 ```
 
 ```rust,ignore
@@ -58,7 +20,7 @@ saolakit = { package = "saola-native", version = "0.3", default-features = false
 mod generated;
 
 fn main() {
-    saolakit::run(generated::APP);
+    saola_native::run(generated::APP);
 }
 ```
 

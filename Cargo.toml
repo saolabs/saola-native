@@ -1,13 +1,13 @@
 [package]
 name = "saola-native"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
 repository = "https://github.com/saolabs/saola-native"
 readme = "README.md"
-description = "Native side of Saola apps: login tokens in the OS keychain for Tauri, and the GTK 4 / WinUI 3 runtime of native desktop apps"
-keywords = ["saola", "tauri", "keychain", "gtk4", "winui"]
+description = "Native runtime of Saola apps: SwiftUI and Compose runtimes, the GTK 4 / WinUI 3 desktop runtime, and the OS keychain for login tokens"
+keywords = ["saola", "native", "keychain", "gtk4", "winui"]
 categories = ["os", "authentication", "gui"]
 include = [
     "/src/**",
@@ -17,8 +17,8 @@ include = [
     "/kotlin/build.gradle.kts",
     "/kotlin/settings.gradle.kts",
     "/kotlin/gradle.properties",
-    "/kotlin/saolakit/build.gradle.kts",
-    "/kotlin/saolakit/src/**",
+    "/kotlin/saolanative/build.gradle.kts",
+    "/kotlin/saolanative/src/**",
     "/Cargo.toml",
     "/README.md",
     "/CHANGELOG.md",
@@ -26,14 +26,11 @@ include = [
 ]
 
 [features]
-default = ["tauri"]
-# Tauri commands over the OS keychain
-tauri = ["dep:tauri"]
-# runtime of native desktop apps; add `default-features = false` to leave Tauri out
+default = []
+# runtime of native desktop apps
 desktop = ["dep:serde_json", "dep:ureq", "dep:gtk", "dep:adw", "dep:async-channel", "dep:windows-reactor"]
 
 [dependencies]
-tauri = { version = "2", optional = true }
 serde_json = { version = "1", optional = true }
 # native-tls = SChannel on Windows (no C to compile), OpenSSL on Linux
 ureq = { version = "3", default-features = false, features = ["native-tls"], optional = true }
