@@ -17,7 +17,7 @@ jobs:
       - run: cargo test --features desktop -- --skip round_trips_through_the_os_keychain --skip two_apps_do_not_share_entries
 
   swift:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
       - run: swift test
