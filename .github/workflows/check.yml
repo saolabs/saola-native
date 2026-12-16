@@ -1,0 +1,39 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # feature `desktop` dựng UI bằng GTK 4.12+ / libadwaita 1.5+ (có từ Ubuntu 24.04); keychain dùng Secret Service qua D-Bus
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libdbus-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      # máy CI không có Secret Service đang chạy: bỏ hai test ghi/đọc keychain thật (vẫn chạy trên máy dev macOS)
+      - run: cargo test --features desktop -- --skip round_trips_through_the_os_keychain --skip two_apps_do_not_share_entries
+
+  swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test
+        working-directory: swift
+
+  kotlin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      # không có gradle wrapper trong repo: dùng bản Gradle khớp AGP 9.5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.9.2
+      - run: gradle -q :saolanative:testDebugUnitTest
+        working-directory: kotlin
