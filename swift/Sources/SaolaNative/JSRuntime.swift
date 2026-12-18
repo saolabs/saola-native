@@ -621,7 +621,11 @@ public enum JS2 {
         let run: @MainActor () async -> Void = {
             do { p.resolve(try await body()) } catch let e as JSThrow { p.reject(e.value) } catch { p.reject(makeError("Error", "\(error)")) }
         }
+        #if compiler(>=6.2) // `Task.immediate` chỉ có từ SDK của Xcode 26
         if #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) { Task.immediate { @MainActor in await run() } } else { Task { @MainActor in await run() } }
+        #else
+        Task { @MainActor in await run() }
+        #endif
         return .obj(p)
     }
 
