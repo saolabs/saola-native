@@ -1,5 +1,12 @@
 package dev.saola.saolanative
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -12,16 +19,18 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private data class SaolaFlexData(val grow: Float)
+private data class SaolaFlexData(val grow: Float, val shrinks: Boolean, val rigid: Boolean)
 
-private class SaolaFlexModifier(val grow: Float) : ParentDataModifier {
-    override fun Density.modifyParentData(parentData: Any?): Any = SaolaFlexData(grow)
-    override fun equals(other: Any?) = other is SaolaFlexModifier && other.grow == grow
-    override fun hashCode() = grow.hashCode()
+private class SaolaFlexModifier(val grow: Float, val shrinks: Boolean, val rigid: Boolean) : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?): Any = SaolaFlexData(grow, shrinks, rigid)
+    override fun equals(other: Any?) = other is SaolaFlexModifier && other.grow == grow && other.shrinks == shrinks && other.rigid == rigid
+    override fun hashCode() = (grow.hashCode() * 31 + shrinks.hashCode()) * 31 + rigid.hashCode()
 }
 
 /** `flex-grow` của một con trong `SaolaFlexRow` (thay `Modifier.weight`, vốn không có mức sàn min-content). */
-fun Modifier.saolaFlex(grow: Float): Modifier = this.then(SaolaFlexModifier(grow))
+fun Modifier.saolaFlex(grow: Float, shrinks: Boolean = false, rigid: Boolean = false): Modifier = this.then(SaolaFlexModifier(grow, shrinks, rigid))
+// `shrinks`: `min-width: 0` hoặc `overflow` khác `visible` của CSS — con được co nhỏ hơn min-content
+// `rigid`: `flex-shrink: 0` — không bao giờ co
 
 /**
  * Bề ngang từng con theo luật hàng flex của CSS (`flex-shrink: 1`, `min-width: auto`):
@@ -93,7 +102,9 @@ fun SaolaFlexRow(
         // intrinsic thay cho đo thử: Compose chỉ cho measure() mỗi con một lần
         val sizes = measurables.map {
             try {
-                it.maxIntrinsicWidth(Constraints.Infinity) to it.minIntrinsicWidth(Constraints.Infinity)
+                val data = it.parentData as? SaolaFlexData
+                val basis = it.maxIntrinsicWidth(Constraints.Infinity)
+                basis to if (data?.rigid == true) basis else if (data?.shrinks == true) 0 else it.minIntrinsicWidth(Constraints.Infinity)
             } catch (_: IllegalStateException) {
                 0 to 0 // SubcomposeLayout (BoxWithConstraints, Lazy*) không trả intrinsic
             }
@@ -129,3 +140,59 @@ fun SaolaFlexRow(
         }
     }
 }
+
+/** `<table>`: các ô là con phẳng, [SaolaTableRow] đánh dấu đầu hàng; cột rộng theo nội dung, chia vừa bề ngang. */
+@Composable
+fun SaolaTable(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val rows = mutableListOf<MutableList<Measurable>>()
+        for (m in measurables) {
+            if (m.layoutId == SaolaRowStart) rows.add(mutableListOf()) else (rows.lastOrNull() ?: mutableListOf<Measurable>().also(rows::add)).add(m)
+        }
+        rows.removeAll { it.isEmpty() }
+        val count = rows.maxOfOrNull { it.size } ?: 0
+        val ideal = IntArray(count)
+        for (row in rows) row.forEachIndexed { c, m -> ideal[c] = maxOf(ideal[c], m.maxIntrinsicWidth(Constraints.Infinity)) }
+        val total = ideal.sum()
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else total
+        val columns = ideal.copyOf()
+        if (total in 1..width) {
+            // dư chỗ: giãn theo tỉ lệ (width: 100%)
+            for (c in columns.indices) columns[c] += ((width - total).toLong() * ideal[c] / total).toInt()
+        } else {
+            // thiếu chỗ: cột hẹp giữ nguyên, cột rộng chia phần còn lại (cùng cách chia với bản SwiftUI)
+            var rest = width
+            ideal.indices.sortedBy { ideal[it] }.forEachIndexed { k, c ->
+                columns[c] = minOf(ideal[c], rest / (count - k))
+                rest -= columns[c]
+            }
+        }
+        val placed = rows.map { row ->
+            val height = row.withIndex().maxOf { (c, m) -> m.minIntrinsicHeight(columns[c]) }
+            row.mapIndexed { c, m -> m.measure(Constraints.fixed(columns[c], height)) }
+        }
+        layout(constraints.constrainWidth(columns.sum()), constraints.constrainHeight(placed.sumOf { it[0].height })) {
+            var y = 0
+            for (row in placed) {
+                var x = 0
+                for (cell in row) { cell.placeRelative(x, y); x += cell.width }
+                y += row[0].height
+            }
+        }
+    }
+}
+
+private object SaolaRowStart
+
+@Composable
+fun SaolaTableRow(content: @Composable () -> Unit) {
+    Box(Modifier.layoutId(SaolaRowStart))
+    content()
+}
+
+@Composable
+fun SaolaTableGroup(content: @Composable () -> Unit) = content()
+
+/** `overflow-x: auto` quanh nội dung không xuống dòng được. */
+@Composable
+fun Modifier.saolaScrollX(): Modifier = horizontalScroll(rememberScrollState())

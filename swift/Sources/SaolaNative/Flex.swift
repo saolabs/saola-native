@@ -57,3 +57,109 @@ public struct SaolaWrapRow: Layout {
         }
     }
 }
+
+private struct SaolaRowStartKey: LayoutValueKey { static let defaultValue = false }
+
+/// `<table>`: các ô là con phẳng, `SaolaTableRow` đánh dấu đầu hàng; cột rộng theo nội dung như web.
+public struct SaolaTable: Layout {
+    public init() {}
+
+    private func solve(_ width: CGFloat?, _ subviews: Subviews) -> (rows: [[LayoutSubview]], columns: [CGFloat], heights: [CGFloat]) {
+        var rows: [[LayoutSubview]] = []
+        for view in subviews {
+            if view[SaolaRowStartKey.self] { rows.append([]) }
+            else if rows.isEmpty { rows.append([view]) }
+            else { rows[rows.count - 1].append(view) }
+        }
+        rows.removeAll { $0.isEmpty }
+        var ideal = [CGFloat](repeating: 0, count: rows.map(\.count).max() ?? 0)
+        for row in rows { for (c, cell) in row.enumerated() { ideal[c] = max(ideal[c], cell.sizeThatFits(.unspecified).width) } }
+        var columns = ideal
+        let total = ideal.reduce(0, +)
+        if let width, width.isFinite, total > 0 {
+            if total <= width {
+                columns = ideal.map { $0 * width / total }
+            } else {
+                // thiếu chỗ: cột hẹp giữ nguyên, cột rộng chia phần còn lại (chữ ngắn không bị gãy giữa từ)
+                var rest = width
+                for (k, c) in ideal.indices.sorted(by: { ideal[$0] < ideal[$1] }).enumerated() {
+                    columns[c] = min(ideal[c], rest / CGFloat(ideal.count - k))
+                    rest -= columns[c]
+                }
+            }
+        }
+        let heights = rows.map { row in row.enumerated().map { c, cell in cell.sizeThatFits(ProposedViewSize(width: columns[c], height: nil)).height }.max() ?? 0 }
+        return (rows, columns, heights)
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let table = solve(proposal.width, subviews)
+        return CGSize(width: table.columns.reduce(0, +), height: table.heights.reduce(0, +))
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let table = solve(bounds.width, subviews)
+        for view in subviews where view[SaolaRowStartKey.self] { view.place(at: bounds.origin, proposal: .zero) }
+        var y = bounds.minY
+        for (r, row) in table.rows.enumerated() {
+            var x = bounds.minX
+            for (c, cell) in row.enumerated() {
+                cell.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: table.columns[c], height: table.heights[r]))
+                x += table.columns[c]
+            }
+            y += table.heights[r]
+        }
+    }
+}
+
+public struct SaolaTableRow<Content: View>: View {
+    private let content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public var body: some View {
+        Color.clear.frame(width: 0, height: 0).layoutValue(key: SaolaRowStartKey.self, value: true)
+        content
+    }
+}
+
+public struct SaolaTableGroup<Content: View>: View {
+    private let content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public var body: some View { content }
+}
+
+public extension View {
+    /// `overflow-x: auto` quanh nội dung không xuống dòng được.
+    func saolaScrollX() -> some View { ScrollView(.horizontal, showsIndicators: false) { self }.fixedSize(horizontal: false, vertical: true) }
+}
+
+// CSS `position: sticky; top: …`: phần tử đứng yên ở mép trên vùng cuộn, không vượt quá đáy khối chứa nó.
+
+extension View {
+    public func saolaSticky(top: CGFloat) -> some View { modifier(SaolaSticky(top: top)) }
+    /// Khối chứa của các phần tử sticky bên trong
+    public func saolaStickyBounds() -> some View { coordinateSpace(.named(SaolaSticky.bounds)) }
+}
+
+struct SaolaSticky: ViewModifier {
+    static let bounds = "saolaStickyBounds"
+    let top: CGFloat
+    @State private var shift: CGFloat = 0
+
+    /// `minY`: mép trên trong vùng cuộn; `parentMaxY`: đáy khối chứa, theo toạ độ của chính phần tử
+    static func shift(top: CGFloat, minY: CGFloat, height: CGFloat, parentMaxY: CGFloat?) -> CGFloat {
+        let wanted = max(0, top - minY)
+        guard let parentMaxY else { return wanted }
+        return min(wanted, max(0, parentMaxY - height))
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: shift)
+            // đo ngoài `offset` nên đọc đúng vị trí bố cục, không tự phản hồi
+            .onGeometryChange(for: CGFloat.self) { p in
+                Self.shift(top: top, minY: p.frame(in: .scrollView).minY, height: p.size.height,
+                           parentMaxY: p.bounds(of: .named(Self.bounds))?.maxY)
+            } action: { shift = $0 }
+            .zIndex(1)
+    }
+}

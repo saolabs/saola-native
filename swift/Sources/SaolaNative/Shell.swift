@@ -3,6 +3,28 @@ import SwiftUI
 import UIKit
 #endif
 
+/// Tạo `Text` có gắn liên kết bấm được bên trong một đoạn văn bản (`RichText` / `<a>` inline).
+/// Đường dẫn tương đối trong app được bọc qua scheme `saola-link://local?to=...` để `NativeShell` mở bằng `SaolaRouter.open`.
+public func saolaLinkText(_ label: String, href: String) -> Text {
+    var attr = AttributedString(label)
+    attr.underlineStyle = .single
+    let t = href.trimmingCharacters(in: .whitespaces)
+    if !t.isEmpty && t != "#" {
+        if let scheme = URL(string: t)?.scheme?.lowercased(),
+           ["http", "https", "mailto", "tel"].contains(scheme),
+           let url = URL(string: t) {
+            attr.link = url
+        } else {
+            var comps = URLComponents()
+            comps.scheme = "saola-link"
+            comps.host = "local"
+            comps.queryItems = [URLQueryItem(name: "to", value: t)]
+            attr.link = comps.url
+        }
+    }
+    return Text(attr)
+}
+
 /// Layout hệ thống `_native.shell` (§2.2 ưu tiên 4): khung điều hướng + cuộn + lề + đặt tiêu đề. Dùng khi view web có `@extends`
 /// mà không có layout native; nội dung các `@block` của trang đi vào `content`.
 public struct NativeShell<Content: View>: View {
@@ -89,6 +111,18 @@ public struct NativeShell<Content: View>: View {
             .onPreferenceChange(SaolaOwnsTopBarKey.self) { ownsTopBar = $0 }
             .background((pageBackground ?? background ?? Color.clear).ignoresSafeArea())
             .preferredColorScheme(nil)
+            .environment(\.openURL, OpenURLAction { url in
+                if url.scheme == "saola-link",
+                   let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                   let target = comps.queryItems?.first(where: { $0.name == "to" })?.value {
+                    SaolaRouter.open(target)
+                    return .handled
+                }
+                if SaolaRouter.handleInApp(url.absoluteString) {
+                    return .handled
+                }
+                return .systemAction
+            })
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(padded ? .automatic : .hidden, for: .navigationBar)
@@ -234,5 +268,26 @@ extension View {
     /// CSS `position: fixed` với `top/right/bottom/left` (px); có cả hai mép đối nhau thì giãn theo trục đó.
     public func saolaFixed(alignment: Alignment, top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat, fillWidth: Bool, fillHeight: Bool) -> some View {
         SaolaFixedAnchor(content: self, alignment: alignment, edges: EdgeInsets(top: top, leading: leading, bottom: bottom, trailing: trailing), fillWidth: fillWidth, fillHeight: fillHeight)
+    }
+}
+
+/// A route's screen with the page data the server sends it (`@await` / the handler's `@props`), like the web client's SPA
+/// navigation: drawn at once with the props' defaults, then again with `data` of `GET <apiURL><route.path>`. Without a server
+/// address or on a network error the defaults stay.
+public struct SaolaPageData<Content: View>: View {
+    let route: SaolaRoute
+    let build: (SaolaValue) -> Content
+    @State private var data: SaolaValue = .null
+
+    public init(route: SaolaRoute, @ViewBuilder build: @escaping (SaolaValue) -> Content) {
+        self.route = route
+        self.build = build
+    }
+
+    public var body: some View {
+        build(data).task(id: route.path) {
+            guard !SaolaRoutes.apiURL.isEmpty, let d = try? await SaolaHttp.fetchPage(SaolaRoutes.apiURL + route.path) else { return }
+            data = d
+        }
     }
 }

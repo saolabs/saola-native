@@ -105,13 +105,33 @@ public final class SaolaRouter: ObservableObject {
         runOnMain { shared.push(route) }
     }
 
-    /// Liên kết lấy từ dữ liệu (`href="{{ url }}"`): http/https/mailto/tel mở ngoài app, còn lại là đường dẫn/tên route của app. Chuỗi rỗng không làm gì.
+    /// Kiểm tra và mở liên kết thuộc các route của app (`/` nội bộ hoặc URL cùng site với `apiURL`).
+    /// Trả về `true` nếu khớp route của context hiện tại; ngược lại (`false`) sẽ do trình duyệt hệ thống mở.
+    @discardableResult
+    nonisolated public static func handleInApp(_ link: String) -> Bool {
+        let t = link.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty || t == "#" { return false }
+        if (SaolaRoutes.isOwnSite(t) || t.hasPrefix("/")), let matched = SaolaRoutes.match(t) {
+            runOnMain { shared.push(matched) }
+            return true
+        }
+        return false
+    }
+
+    /// Liên kết lấy từ dữ liệu (`href="{{ url }}"`): khớp route trong app thì mở trong app;
+    /// URL http/https/mailto/tel hoặc đường dẫn `/` ngoài context của app thì mở bằng trình duyệt hệ thống.
     nonisolated public static func open(_ link: String) {
         let t = link.trimmingCharacters(in: .whitespaces)
         if t.isEmpty || t == "#" { return }
+        if handleInApp(t) { return }
         if let scheme = URL(string: t)?.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) {
             Task { _ = await SaolaNative.openUrl(t) }
-        } else {
+        } else if t.hasPrefix("/") {
+            if !SaolaRoutes.apiURL.isEmpty {
+                let base = SaolaRoutes.apiURL.hasSuffix("/") ? String(SaolaRoutes.apiURL.dropLast()) : SaolaRoutes.apiURL
+                Task { _ = await SaolaNative.openUrl(base + t) }
+            }
+        } else if SaolaRoutes.isRegistered(t) {
             navigate(t)
         }
     }
@@ -119,6 +139,17 @@ public final class SaolaRouter: ObservableObject {
     nonisolated public static func replace(_ target: String, _ params: SaolaValue = .null) {
         let route = resolveRoute(target, params: params, allowPathMatch: true)
         runOnMain { shared.replaceCurrent(route) }
+    }
+
+    /// Như trình duyệt tải lại trang: màn đang xem thành màn gốc, ngăn xếp phía sau bỏ đi (dữ liệu cũ theo ngôn ngữ cũ).
+    nonisolated public static func restart() {
+        runOnMain {
+            guard let route = shared.currentRoute ?? shared.initialRoute else { return }
+            shared.path.removeAll()
+            shared.initialRoute = route
+            shared.rootRoute = route
+            shared.currentRoute = route
+        }
     }
 
     nonisolated public static func back() {
@@ -186,7 +217,7 @@ public final class SaolaRouter: ObservableObject {
         if allowPathMatch && resolvedPath.isEmpty, let matched = SaolaRoutes.match(target) {
             return matched
         }
-        return SaolaRoute(target, params: flat, path: resolvedPath)
+        return SaolaRoute(SaolaRoutes.name(target), params: flat, path: resolvedPath)
     }
 
     nonisolated private static func runOnMain(_ block: @escaping @MainActor () -> Void) {

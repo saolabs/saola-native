@@ -25,7 +25,22 @@ public enum SaolaRoutes {
         }
     }
 
+    /// The registered name `name` means. Views write a route of their own context without its prefix, as on the web
+    /// (`href('docs.show')` inside `web` is `web.docs.show`); a name already registered is kept.
+    public static func name(_ name: String) -> String {
+        lock.withLock {
+            if table[name] != nil { return name }
+            return order.first { key in table[key].map { key == "\($0.context).\(name)" } ?? false } ?? name
+        }
+    }
+
+    public static func isRegistered(_ name: String) -> Bool {
+        let resolved = self.name(name)
+        return lock.withLock { table[resolved] != nil }
+    }
+
     public static func href(_ name: String, _ params: SaolaValue = .null) -> String {
+        let name = self.name(name)
         let route = lock.withLock { table[name] }
         guard let route else { return "" }
         var path = route.path
@@ -49,6 +64,13 @@ public enum SaolaRoutes {
         if path.isEmpty { path = "/" }
         _ = usedKeys
         return route.context == "api" ? apiURL + path : path
+    }
+
+    /// `url` là URL tuyệt đối cùng scheme + host + cổng với `apiURL` (site của app).
+    public static func isOwnSite(_ url: String) -> Bool {
+        guard let a = URLComponents(string: url), let b = URLComponents(string: apiURL),
+              let host = a.host, !host.isEmpty else { return false }
+        return a.scheme?.lowercased() == b.scheme?.lowercased() && host.lowercased() == b.host?.lowercased() && a.port == b.port
     }
 
     /// Khớp đường dẫn hoặc URL (`/users/42?tab=posts#bio`) về `SaolaRoute` dựa trên bảng route đã đăng ký.
@@ -205,6 +227,7 @@ public enum SaolaHttp {
             if let i18n = o["i18n"], i18n != .null {
                 try? SaolaApp.i18n.applyLanguageConfig(i18n)
             }
+            applyPageLocale(o)
             if isAPI(url), SaolaAuth.revision == authRev, let authSnap = o["auth"], SaolaAuth.isValidSnapshot(authSnap) {
                 try? SaolaAuth.sync(authSnap)
             }
@@ -223,6 +246,19 @@ public enum SaolaHttp {
               let site = system["__site"], site != .null else { return }
         SaolaApp.setSite(site)
         SaolaAppState.shared.bumpLocale()
+    }
+
+    /// Trang mang `locale` + `site` (`__site` theo ngôn ngữ): app đổi bộ chữ như trình duyệt tải lại trang ở ngôn ngữ mới,
+    /// và màn đang xem thành màn gốc để các màn trước (dữ liệu ngôn ngữ cũ) không còn quay lại được.
+    static func applyPageLocale(_ envelope: SaolaObject) {
+        if let site = envelope["site"], case .object = site { SaolaApp.setSite(site) }
+        guard case .string(let locale)? = envelope["locale"], !locale.isEmpty,
+              locale != SaolaApp.i18n.locale,
+              (try? SaolaApp.i18n.setLocale(locale)) == true else {
+            if envelope["site"] != nil { SaolaAppState.shared.bumpLocale() }
+            return
+        }
+        SaolaRouter.restart()
     }
 
     static func isAPI(_ url: String) -> Bool { !SaolaRoutes.apiURL.isEmpty && url.hasPrefix(SaolaRoutes.apiURL) }

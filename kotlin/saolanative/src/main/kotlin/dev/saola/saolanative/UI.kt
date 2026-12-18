@@ -49,13 +49,22 @@ fun SaolaTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(), content = content)
 }
 
+/** Đang ở trong một `SaolaShell` (màn hình): view con dùng lại (component) không phải màn hình riêng. */
+val LocalSaolaInShell = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /**
  * Layout hệ thống `_native.shell`: cuộn + vùng an toàn + nền phủ cả màn hình.
+ * Lồng trong một shell khác (component đặt trong trang, như `saolaInShell` của SwiftUI) thì chỉ là một cột: không cuộn,
+ * không vùng an toàn, không nền — cuộn lồng trong cuộn có chiều cao vô hạn, Compose dừng app.
  */
 @Composable
 fun SaolaShell(title: String = "", padded: Boolean = true, background: Color? = null, scrollable: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    if (LocalSaolaInShell.current) {
+        Column(Modifier.fillMaxWidth()) { content() }
+        return
+    }
     val base = if (padded) MaterialTheme.typography.bodyLarge else TextStyle(fontSize = 16.sp, lineHeight = TextUnit.Unspecified, letterSpacing = 0.sp)
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, LocalSaolaInShell provides true) {
         ProvideTextStyle(base) {
             Column(
                 Modifier
@@ -114,7 +123,7 @@ object SaolaRouter {
     private val afterHooks = ArrayList<Pair<UUID, (SaolaRoute, SaolaRoute?) -> Unit>>()
 
     fun setInitial(name: String) {
-        val r = SaolaRoute(name, path = SaolaRoutes.href(name))
+        val r = SaolaRoute(SaolaRoutes.name(name), path = SaolaRoutes.href(name))
         initialRoute = r
         if (path.isEmpty()) currentRoute = r
     }
@@ -158,6 +167,44 @@ object SaolaRouter {
         for ((_, h) in afterHooks.toList()) h(route, prev)
     }
 
+    /**
+     * Liên kết lấy từ dữ liệu (`href="{{ url }}"`): khớp route trong app thì mở trong app
+     * (link đổi ngôn ngữ, link chéo giữa các trang); http/https/mailto/tel hoặc đường dẫn `/` ngoài context mở ngoài app.
+     */
+    fun open(link: String) {
+        val t = link.trim()
+        if (t.isEmpty() || t == "#") return
+        if (SaolaRoutes.isOwnSite(t) || t.startsWith("/")) {
+            SaolaRoutes.match(t)?.let { route ->
+                val prev = currentRoute ?: initialRoute
+                for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
+                path.add(route)
+                currentRoute = route
+                for ((_, h) in afterHooks.toList()) h(route, prev)
+                return
+            }
+        }
+        val scheme = t.substringBefore(':', "").lowercase()
+        if (scheme in listOf("http", "https", "mailto", "tel")) {
+            SaolaNative.openUrl(t)
+        } else if (t.startsWith("/")) {
+            if (SaolaRoutes.apiURL.isNotEmpty()) {
+                val base = SaolaRoutes.apiURL.trimEnd('/')
+                SaolaNative.openUrl(base + t)
+            }
+        } else {
+            navigate(t)
+        }
+    }
+
+    /** Như trình duyệt tải lại trang: màn đang xem thành màn gốc, ngăn xếp phía sau bỏ đi (dữ liệu theo ngôn ngữ cũ). */
+    fun restart() {
+        val route = path.lastOrNull() ?: currentRoute ?: initialRoute ?: return
+        path.clear()
+        initialRoute = route
+        currentRoute = route
+    }
+
     fun back() {
         if (path.isEmpty()) return
         val prev = path.removeAt(path.lastIndex)
@@ -186,7 +233,7 @@ object SaolaRouter {
         if (allowPathMatch && resolvedPath.isEmpty()) {
             SaolaRoutes.match(target)?.let { return it }
         }
-        return SaolaRoute(target, params = flat, path = resolvedPath)
+        return SaolaRoute(SaolaRoutes.name(target), params = flat, path = resolvedPath)
     }
 }
 
@@ -199,4 +246,19 @@ fun SaolaRoot(initial: String, screen: @Composable (SaolaRoute) -> Unit) {
     val top = SaolaRouter.path.lastOrNull() ?: SaolaRouter.currentRoute ?: SaolaRoute(initial, path = SaolaRoutes.href(initial))
     BackHandler(enabled = SaolaRouter.path.isNotEmpty()) { SaolaRouter.back() }
     key(top.name, top.path) { screen(top) }
+}
+
+/**
+ * Màn của một route kèm dữ liệu trang server gửi (`@await` / `@props` của handler), như điều hướng SPA của client web
+ * và `SaolaPageData` của SwiftUI: vẽ ngay với mặc định của prop, rồi vẽ lại với `data` của `GET <apiURL><route.path>`.
+ * Không có địa chỉ server hoặc lỗi mạng thì giữ mặc định.
+ */
+@Composable
+fun SaolaPageData(route: SaolaRoute, content: @Composable (SaolaValue) -> Unit) {
+    var data by androidx.compose.runtime.remember(route.path) { mutableStateOf<SaolaValue>(SaolaValue.Null) }
+    androidx.compose.runtime.LaunchedEffect(route.path) {
+        if (SaolaRoutes.apiURL.isEmpty()) return@LaunchedEffect
+        runCatching { SaolaHttp.fetchPage(SaolaRoutes.apiURL + route.path) }.onSuccess { data = it }
+    }
+    content(data)
 }

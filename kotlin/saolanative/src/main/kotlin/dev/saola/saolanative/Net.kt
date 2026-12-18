@@ -45,8 +45,13 @@ object SaolaRoutes {
         }
     }
 
+    /** Tên đầy đủ của route: view viết tên trong context của nó (`docs.show`), bảng giữ `web.docs.show` (như web và SwiftUI). */
+    fun name(name: String): String = synchronized(lock) {
+        if (table.containsKey(name)) name else order.firstOrNull { key -> table[key]?.let { key == "${it.first}.$name" } == true } ?: name
+    }
+
     fun href(name: String, params: SaolaValue = SaolaValue.Null): String {
-        val (context, path0) = synchronized(lock) { table[name] } ?: return ""
+        val (context, path0) = synchronized(lock) { table[this.name(name)] } ?: return ""
         var path = path0
         if (params is SaolaValue.Obj) {
             for ((k, v) in params.orderedEntries()) {
@@ -62,6 +67,13 @@ object SaolaRoutes {
     }
 
     /** Khớp đường dẫn hoặc URL (`/users/42?tab=posts#bio`) về `SaolaRoute` dựa trên bảng route đã đăng ký. */
+    /** `url` là URL tuyệt đối cùng scheme + host + cổng với `apiURL` (site của app). */
+    fun isOwnSite(url: String): Boolean = runCatching {
+        val a = java.net.URI(url)
+        val b = java.net.URI(apiURL)
+        !a.host.isNullOrEmpty() && a.scheme.equals(b.scheme, true) && a.host.equals(b.host, true) && a.port == b.port
+    }.getOrDefault(false)
+
     fun match(rawTarget: String): SaolaRoute? {
         val (rawPath, query, fragment) = parseLocation(rawTarget)
         val normPath = normalizePath(rawPath)
@@ -226,6 +238,7 @@ object SaolaHttp {
             if (i18n != null && i18n !is SaolaValue.Null) {
                 runCatching { SaolaApp.i18n.applyLanguageConfig(i18n) }
             }
+            applyPageLocale(payload.v)
             val authSnap = payload.v["auth"]
             if (isApi(url) && SaolaAuth.revision == authRev && authSnap != null && SaolaAuth.isValidSnapshot(authSnap)) {
                 runCatching { SaolaAuth.sync(authSnap) }
@@ -233,6 +246,21 @@ object SaolaHttp {
             return payload.v["data"] ?: SaolaValue.Null
         }
         return payload
+    }
+
+    /**
+     * Trang mang `locale` + `site` (`__site` theo ngôn ngữ): app đổi bộ chữ như trình duyệt tải lại trang ở ngôn ngữ mới,
+     * và màn đang xem thành màn gốc để các màn trước (dữ liệu ngôn ngữ cũ) không còn quay lại được.
+     */
+    internal fun applyPageLocale(envelope: Map<String, SaolaValue>) {
+        val site = envelope["site"]
+        if (site is SaolaValue.Obj) SaolaApp.setSite(site)
+        val locale = (envelope["locale"] as? SaolaValue.Str)?.v.orEmpty()
+        if (locale.isEmpty() || locale == SaolaApp.i18n.locale || runCatching { SaolaApp.i18n.setLocale(locale) }.getOrDefault(false) != true) {
+            if (site is SaolaValue.Obj) SaolaAppState.bumpLocale()
+            return
+        }
+        SaolaRouter.restart()
     }
 
     internal fun isApi(url: String) = SaolaRoutes.apiURL.isNotEmpty() && url.startsWith(SaolaRoutes.apiURL)

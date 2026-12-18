@@ -25,6 +25,10 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(SaolaRoutes.href("web.users.index"), "/users")
         XCTAssertEqual(SaolaRoutes.href("web.users.index", ["page": 2]), "/users/2")
         XCTAssertEqual(SaolaRoutes.href("web.users.show", ["id": "a b"]), "/users/a%20b")
+        // a view's own context needs no prefix, as on the web
+        XCTAssertEqual(SaolaRoutes.href("users.show", ["id": 7]), "/users/7")
+        XCTAssertEqual(SaolaRoutes.name("users.show"), "web.users.show")
+        XCTAssertEqual(SaolaRoutes.name("nope"), "nope")
 
         let matched = SaolaRoutes.match("https://app.test/users/42?tab=posts&p=2#bio")
         XCTAssertEqual(matched?.name, "web.users.show")
@@ -170,5 +174,60 @@ final class ContractTests: XCTestCase {
 
         SaolaApp.store.set("k", "v")
         XCTAssertGreaterThan(SaolaAppState.shared.storeRevision, initialStore)
+    }
+
+    /// Link đổi ngôn ngữ (URL tuyệt đối của chính site) mở trong app; trang trả `locale` + `site` thì đổi bộ chữ,
+    /// `__site` và màn đang xem thành màn gốc, như trình duyệt tải lại trang.
+    @MainActor
+    func testOwnSiteLinkSwitchesLanguageInApp() throws {
+        SaolaRouter.reset()
+        SaolaRoutes.apiURL = "https://docs.test"
+        SaolaRoutes.register([
+            "web.home": (context: "web", path: "/"),
+            "web.vi.home": (context: "web", path: "/vi"),
+        ])
+        SaolaRouter.setInitial("web.home")
+        try SaolaApp.i18n.initConfig(["locale": "en", "messages": ["en": [:], "vi": [:]]])
+
+        XCTAssertTrue(SaolaRoutes.isOwnSite("https://docs.test/vi"))
+        XCTAssertFalse(SaolaRoutes.isOwnSite("https://github.com/saolabs"))
+        XCTAssertFalse(SaolaRoutes.isOwnSite("/vi"))
+
+        SaolaRouter.open("https://docs.test/vi")
+        XCTAssertEqual(SaolaRouter.shared.currentRoute?.name, "web.vi.home")
+        XCTAssertEqual(SaolaRouter.shared.path.count, 1)
+
+        SaolaHttp.applyPageLocale(["locale": "vi", "site": ["rp": "vi."]])
+        XCTAssertEqual(SaolaApp.i18n.locale, "vi")
+        XCTAssertEqual(SaolaApp.site("rp"), "vi.")
+        XCTAssertTrue(SaolaRouter.shared.path.isEmpty)
+        XCTAssertEqual(SaolaRouter.shared.rootRoute?.name, "web.vi.home")
+    }
+
+    @MainActor
+    func testHandleInAppRoutesVsExternalOrOutOfContextLinks() {
+        SaolaRouter.reset()
+        SaolaRoutes.apiURL = "https://docs.test"
+        SaolaRoutes.register([
+            "web.home": (context: "web", path: "/"),
+            "web.docs.show": (context: "web", path: "/docs/{slug}"),
+        ])
+        SaolaRouter.setInitial("web.home")
+
+        XCTAssertTrue(SaolaRouter.handleInApp("/docs/installation"))
+        XCTAssertEqual(SaolaRouter.shared.currentRoute?.name, "web.docs.show")
+        XCTAssertEqual(SaolaRouter.shared.currentRoute?.params["slug"], "installation")
+
+        XCTAssertTrue(SaolaRouter.handleInApp("https://docs.test/docs/native"))
+        XCTAssertEqual(SaolaRouter.shared.currentRoute?.params["slug"], "native")
+
+        // Out-of-context relative path, out-of-context own-site URL, and external URL must not be handled in-app
+        XCTAssertFalse(SaolaRouter.handleInApp("/admin/users"))
+        XCTAssertFalse(SaolaRouter.handleInApp("https://docs.test/admin/users"))
+        XCTAssertFalse(SaolaRouter.handleInApp("https://github.com/saolabs"))
+
+        // saolaLinkText builds valid Text for both internal and external hrefs
+        _ = saolaLinkText("Build & Release", href: "/docs/build-release")
+        _ = saolaLinkText("GitHub", href: "https://github.com/saolabs")
     }
 }

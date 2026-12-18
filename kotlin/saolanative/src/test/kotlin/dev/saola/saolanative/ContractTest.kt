@@ -29,6 +29,9 @@ class ContractTest {
         assertEquals("/users", SaolaRoutes.href("web.users.index"))
         assertEquals("/users/2", SaolaRoutes.href("web.users.index", SaolaValue.obj("page" to SaolaValue.Num(2.0))))
         assertEquals("/users/a%20b", SaolaRoutes.href("web.users.show", SaolaValue.obj("id" to SaolaValue.Str("a b"))))
+        // view viết tên trong context của nó, như web và SwiftUI
+        assertEquals("/users/7", SaolaRoutes.href("users.show", SaolaValue.obj("id" to SaolaValue.Num(7.0))))
+        assertEquals("web.users.show", SaolaRoutes.name("users.show"))
 
         val matched = SaolaRoutes.match("https://app.test/users/42?tab=posts&p=2#bio")
         assertEquals("web.users.show", matched?.name)
@@ -166,5 +169,28 @@ class ContractTest {
 
         SaolaApp.store.set("k", SaolaValue.Str("v"))
         assertTrue(SaolaAppState.storeRevision > initialStore)
+    }
+
+    /** Link đổi ngôn ngữ (URL tuyệt đối của chính site) mở trong app; trang trả `locale` + `site` thì đổi bộ chữ, `__site` và màn gốc. */
+    @Test fun ownSiteLinkSwitchesLanguageInApp() {
+        SaolaRouter.reset()
+        SaolaRoutes.apiURL = "https://docs.test"
+        SaolaRoutes.register(mapOf("web.home" to ("web" to "/"), "web.vi.home" to ("web" to "/vi")))
+        SaolaRouter.setInitial("web.home")
+        SaolaApp.i18n.initConfig(SaolaValue.obj("locale" to SaolaValue.Str("en"), "messages" to SaolaValue.obj("en" to SaolaValue.obj(), "vi" to SaolaValue.obj())))
+
+        assertTrue(SaolaRoutes.isOwnSite("https://docs.test/vi"))
+        assertFalse(SaolaRoutes.isOwnSite("https://github.com/saolabs"))
+        assertFalse(SaolaRoutes.isOwnSite("/vi"))
+
+        SaolaRouter.open("https://docs.test/vi")
+        assertEquals("web.vi.home", SaolaRouter.currentRoute?.name)
+        assertEquals(1, SaolaRouter.path.size)
+
+        SaolaHttp.applyPageLocale(mapOf("locale" to SaolaValue.Str("vi"), "site" to SaolaValue.obj("rp" to SaolaValue.Str("vi."))))
+        assertEquals("vi", SaolaApp.i18n.locale)
+        assertEquals(SaolaValue.Str("vi."), SaolaApp.site("rp"))
+        assertTrue(SaolaRouter.path.isEmpty())
+        assertEquals("web.vi.home", SaolaRouter.currentRoute?.name)
     }
 }

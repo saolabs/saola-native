@@ -20,4 +20,11 @@ final class FlexTests: XCTestCase {
         let lines = row.lines([CGSize(width: 400, height: 10), CGSize(width: 50, height: 10)], width: 288)
         XCTAssertEqual(lines.map { $0.map(\.0) }, [[0], [1]])
     }
+
+    func testStickyStopsAtTheBottomOfItsParent() {
+        XCTAssertEqual(SaolaSticky.shift(top: 0, minY: 40, height: 100, parentMaxY: 900), 0)
+        XCTAssertEqual(SaolaSticky.shift(top: 8, minY: -300, height: 100, parentMaxY: 900), 308)
+        XCTAssertEqual(SaolaSticky.shift(top: 0, minY: -950, height: 100, parentMaxY: 900), 800)
+        XCTAssertEqual(SaolaSticky.shift(top: 0, minY: -950, height: 100, parentMaxY: nil), 950)
+    }
 }
