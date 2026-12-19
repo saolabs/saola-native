@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- iOS: dự án có CSS riêng thì ẩn thanh điều hướng của hệ thống; vuốt từ mép trái để quay lại.
+
 ## 0.4.1
 - Tables (`SaolaTable`), sideways scrolling and CSS `position: sticky` (SwiftUI, `saolaSticky`); Android tables and sideways scrolling. Needed by the code `saola-compiler` 0.0.11 generates.
 - Router and shell fixes for the native apps.

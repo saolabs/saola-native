@@ -126,7 +126,8 @@ public struct NativeShell<Content: View>: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(padded ? .automatic : .hidden, for: .navigationBar)
-            .toolbar(ownsTopBar ? .hidden : .automatic, for: .navigationBar)
+            // dự án có CSS riêng (`!padded`) thì trang tự lo phần đầu: thanh hệ thống chỉ tốn chỗ, quay lại bằng vuốt từ mép trái
+            .toolbar(ownsTopBar || !padded ? .hidden : .automatic, for: .navigationBar)
             .toolbarColorScheme(colorScheme, for: .navigationBar)
             #endif
         if title.isEmpty {
