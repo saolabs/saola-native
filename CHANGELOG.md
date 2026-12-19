@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2 - 2026-12-20
 
 - iOS: dự án có CSS riêng thì ẩn thanh điều hướng của hệ thống; vuốt từ mép trái để quay lại.
 
