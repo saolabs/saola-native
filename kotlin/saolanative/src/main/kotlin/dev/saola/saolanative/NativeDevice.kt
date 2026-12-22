@@ -35,27 +35,46 @@ import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import java.io.File
+import java.net.URL
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Ảnh trên máy, cho `<img src="{{ đường_dẫn }}">`. */
+/** `<img src="{{ … }}">`: đường dẫn tệp trên máy, hoặc địa chỉ ảnh của máy chủ (`https://…` / `/assets/…` so với `apiURL`). */
 @Composable
 fun SaolaImage(path: String, description: String, modifier: Modifier = Modifier) {
-    val bitmap = remember(path) {
-        // thu nhỏ khi giải mã: ảnh chục megapixel nạp nguyên cỡ dễ tràn bộ nhớ
-        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, size)
-        var sample = 1
-        while (maxOf(size.outWidth, size.outHeight) / sample > 1600) sample *= 2
-        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+    val bitmap by produceState<Bitmap?>(null, path) { value = withContext(Dispatchers.IO) { runCatching { loadImage(path) }.getOrNull() } }
+    bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, modifier = modifier, contentScale = ContentScale.Fit) }
+}
+
+private fun loadImage(path: String): Bitmap? {
+    val remote = when {
+        path.startsWith("http://") || path.startsWith("https://") -> path
+        path.startsWith("/") && !File(path).exists() && SaolaRoutes.apiURL.isNotEmpty() -> SaolaRoutes.apiURL.trimEnd('/') + path
+        else -> null
     }
-    if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = description, modifier = modifier, contentScale = ContentScale.Fit)
+    val bytes = if (remote == null) File(path).readBytes() else {
+        val c = URL(remote).openConnection()
+        if (SaolaHttp.isApi(remote)) SaolaAuth.store.load()?.let { c.setRequestProperty("Authorization", "Bearer ${it.access}") }
+        c.connectTimeout = 10_000
+        c.readTimeout = 30_000
+        c.getInputStream().use { it.readBytes() }
+    }
+    // thu nhỏ khi giải mã: ảnh chục megapixel nạp nguyên cỡ dễ tràn bộ nhớ
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+    var sample = 1
+    while (maxOf(size.outWidth, size.outHeight) / sample > 1600) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
 private fun stored(file: File) = SaolaNative.ok("name" to SaolaValue.Str(file.name), "path" to SaolaValue.Str(file.path))
@@ -182,7 +201,8 @@ internal fun SaolaNative.status(context: Context): SaolaValue {
 }
 
 internal fun SaolaNative.openUrl(address: String): SaolaValue {
-    val url = Uri.parse(address)
+    // đường dẫn `/x` mở trên site của app (như SaolaRouter)
+    val url = Uri.parse(if (address.startsWith("/") && !address.startsWith("//")) SaolaRoutes.apiURL.trimEnd('/') + address else address)
     // chỉ các scheme vô hại: chuỗi từ script không được mở tệp hay app tuỳ ý
     if (url.scheme?.lowercase() !in listOf("http", "https", "mailto", "tel")) return fail("Chỉ mở được liên kết http, https, mailto, tel.")
     val current = screen() ?: return fail("Không mở được liên kết.")

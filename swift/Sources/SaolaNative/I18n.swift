@@ -19,6 +19,7 @@ public final class SaolaI18n: @unchecked Sendable {
         var scope: String?
     }
 
+    private static let savedLocaleKey = "saola.locale"
     private let lock = NSLock()
     private var _locale: String = "en"
     private var _fallbackLocale: String = "en"
@@ -73,6 +74,10 @@ public final class SaolaI18n: @unchecked Sendable {
             for (lang, snap) in cats {
                 _ = try install(lang, snap)
             }
+        }
+        // ngôn ngữ người dùng đã chọn lần trước (chỉ i18n của app)
+        if self === SaolaApp.i18n, case .string(let saved) = SaolaApp.storage.get(Self.savedLocaleKey) {
+            lock.withLock { if messages[saved] != nil || catalogs[saved] != nil { _locale = saved } }
         }
         syncLocale()
         SaolaAppState.shared.bumpLocale()
@@ -144,6 +149,7 @@ public final class SaolaI18n: @unchecked Sendable {
             return true
         }
         if changed {
+            if self === SaolaApp.i18n { _ = SaolaApp.storage.set(Self.savedLocaleKey, .string(locale)) }
             syncLocale()
             SaolaAppState.shared.bumpLocale()
             SaolaApp.event.emit("saola:locale-change", .object(["locale": .string(locale)]))

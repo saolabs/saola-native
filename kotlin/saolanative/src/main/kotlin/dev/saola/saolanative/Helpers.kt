@@ -60,6 +60,10 @@ fun saolaConcat(v: SaolaValue, vararg rest: SaolaValue): SaolaValue =
 /** `Number(x)`: chuỗi không đọc được thành số là `NaN` như JS. */
 fun saolaNumber(v: SaolaValue): Double = JS.num(v)
 
+/** `a + b` của hai giá trị động, như JavaScript: có một bên là chuỗi thì nối, còn lại cộng số. */
+fun saolaAdd(a: SaolaValue, b: SaolaValue): SaolaValue =
+    if (a is SaolaValue.Str || b is SaolaValue.Str) SaolaValue(saolaText(a) + saolaText(b)) else SaolaValue(saolaNumber(a) + saolaNumber(b))
+
 /** `@for(i = a; i < b; i++)`: các số nguyên trong [a, b) hoặc [a, b] khi `inclusive`. */
 fun saolaRange(a: Double, b: Double, inclusive: Boolean = false): List<Int> {
     val lo = ceil(a).toInt()
@@ -73,3 +77,6 @@ class SaolaRow(val index: Int, val key: String, val value: SaolaValue)
 
 fun saolaRows(v: SaolaValue, key: ((SaolaValue) -> String)? = null): List<SaolaRow> =
     saolaItems(v).mapIndexed { i, x -> SaolaRow(i, key?.invoke(x) ?: i.toString(), x) }
+
+fun saolaEncodeURIComponent(s: String): String = JS2.str(JS2.call(JS2.global("encodeURIComponent"), listOf(JSVal.str(s))))
+fun saolaDecodeURIComponent(s: String): String = JS2.str(JS2.call(JS2.global("decodeURIComponent"), listOf(JSVal.str(s))))

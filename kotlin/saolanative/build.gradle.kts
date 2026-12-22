@@ -9,6 +9,8 @@ android {
     defaultConfig { minSdk = 26 }
     buildFeatures { compose = true }
     testOptions { unitTests.isReturnDefaultValues = true }
+    // Cổng đối chiếu của compiler (`saola-compiler/gates/jsmod.sh`) đưa mã Kotlin sinh ra vào bộ test.
+    findProperty("saolaGateSrc")?.let { sourceSets.getByName("test").kotlin.directories.add(it.toString()) }
 }
 
 dependencies {

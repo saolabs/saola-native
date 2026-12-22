@@ -18,6 +18,11 @@ class ContractTest {
         SaolaApp.storage.useBackend(SaolaMemoryStorageBackend())
     }
 
+    @Test fun dynamicAddJoinsTextOrSumsNumbers() {
+        assertEquals("a1", saolaText(saolaAdd(SaolaValue("a"), SaolaValue(1.0))))
+        assertEquals(5.0, saolaNumber(saolaAdd(SaolaValue(2.0), SaolaValue(3.0))), 0.0)
+    }
+
     @Test fun routeMatchingParamsQueryReplaceAndGuards() {
         SaolaRoutes.register(mapOf(
             "web.home" to ("web" to "/"),

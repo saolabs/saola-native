@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
+import java.net.CookieHandler
+import java.net.URI
 import java.net.URLEncoder
 import java.security.KeyStore
 import java.util.UUID
@@ -179,27 +181,66 @@ class SaolaHttpFailure(
     val body: SaolaValue = SaolaValue.Null,
 ) : Exception(message)
 
+/** Biến của `catch (e)` trong script: object như `Error` của client web (`e.message`, `e.status`, `e.errors`). */
+fun saolaError(e: Throwable): SaolaValue {
+    val http = e as? SaolaHttpFailure
+    return SaolaValue.obj(
+        "message" to SaolaValue.Str(e.message ?: e.toString()),
+        "status" to SaolaValue.Num(http?.status?.toDouble() ?: 0.0),
+        "errors" to (http?.body?.get("errors") ?: SaolaValue.Null),
+    )
+}
+
 /** Tầng mạng thay được (test dùng máy chủ giả). */
 fun interface SaolaTransport {
     suspend fun execute(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String>
+
+    /** Thân nhị phân (multipart). Transport tự viết nào cần tải tệp thì ghi đè. */
+    suspend fun upload(method: String, url: String, headers: Map<String, String>, body: ByteArray): Pair<Int, String> =
+        throw UnsupportedOperationException("Transport này không tải tệp lên được.")
+
+    /** Cho `fetch` của mã TS: cần cả header phản hồi. Transport tự viết không ghi đè thì đi qua `execute` (thân dạng chữ). */
+    suspend fun fetch(method: String, url: String, headers: Map<String, String>, body: ByteArray?): SaolaReply {
+        val (status, text) = execute(method, url, headers, body?.decodeToString())
+        return SaolaReply(status, text)
+    }
 }
+
+class SaolaReply(
+    val status: Int,
+    val body: String,
+    val headers: List<Pair<String, String>> = emptyList(),
+    val statusText: String = "",
+    /** Địa chỉ cuối sau chuyển hướng; rỗng = địa chỉ đã gọi. */
+    val url: String = "",
+)
 
 object UrlConnectionTransport : SaolaTransport {
     override suspend fun execute(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String> =
+        open(method, url, headers, body?.toByteArray(), 10_000).let { it.status to it.body }
+
+    override suspend fun upload(method: String, url: String, headers: Map<String, String>, body: ByteArray): Pair<Int, String> =
+        open(method, url, headers, body, 120_000).let { it.status to it.body }
+
+    override suspend fun fetch(method: String, url: String, headers: Map<String, String>, body: ByteArray?): SaolaReply =
+        open(method, url, headers, body, 30_000)
+
+    private suspend fun open(method: String, url: String, headers: Map<String, String>, body: ByteArray?, timeout: Int): SaolaReply =
         withContext(Dispatchers.IO) {
             val c = URL(url).openConnection() as HttpURLConnection
             try {
                 c.requestMethod = method
                 c.connectTimeout = 10_000
-                c.readTimeout = 10_000
+                c.readTimeout = timeout
                 headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
                 if (body != null) {
                     c.doOutput = true
-                    c.outputStream.use { it.write(body.toByteArray()) }
+                    c.outputStream.use { it.write(body) }
                 }
                 val status = c.responseCode
                 val stream = if (status in 200..299) c.inputStream else c.errorStream
-                status to (stream?.bufferedReader()?.use { it.readText() } ?: "")
+                val replyHeaders = c.headerFields.entries.mapNotNull { (k, v) -> k?.let { it to v.joinToString(", ") } }
+                SaolaReply(status, stream?.bufferedReader()?.use { it.readText() } ?: "", replyHeaders, c.responseMessage ?: "", c.url.toString())
             } finally {
                 c.disconnect()
             }
@@ -216,14 +257,34 @@ object SaolaHttp {
         url: String,
         body: SaolaValue = SaolaValue.Null,
         headers: Map<String, String> = emptyMap(),
+        raw: Pair<ByteArray, String>? = null,
     ): SaolaValue =
         try {
-            send(method, url, body, bearer = true, extraHeaders = headers)
+            send(method, url, body, bearer = true, extraHeaders = headers, raw = raw)
         } catch (f: SaolaHttpFailure) {
             if (f.status == 401 && isApi(url) && SaolaAuth.store.load()?.refresh != null && SaolaAuth.refresh()) {
-                send(method, url, body, bearer = true, extraHeaders = headers)
+                send(method, url, body, bearer = true, extraHeaders = headers, raw = raw)
             } else throw f
         }
+
+    /** Thân `multipart/form-data` gồm các trường chữ và một tệp. */
+    internal fun multipart(fields: SaolaValue, field: String, file: java.io.File): Pair<ByteArray, String> {
+        val boundary = "SaolaBoundary" + java.util.UUID.randomUUID().toString().replace("-", "")
+        // tên do người dùng/app khác đặt: không cho phá header của phần
+        fun safe(s: String) = s.replace('"', '_').replace('\r', '_').replace('\n', '_')
+        val body = java.io.ByteArrayOutputStream()
+        fun part(head: String, content: ByteArray) {
+            body.write("--$boundary\r\nContent-Disposition: form-data; $head\r\n\r\n".toByteArray())
+            body.write(content)
+            body.write("\r\n".toByteArray())
+        }
+        (fields as? SaolaValue.Obj)?.orderedEntries()?.filter { it.second !is SaolaValue.Null }
+            ?.forEach { (k, v) -> part("name=\"${safe(k)}\"", JS.str(v).toByteArray()) }
+        val type = java.net.URLConnection.guessContentTypeFromName(file.name) ?: "application/octet-stream"
+        part("name=\"${safe(field)}\"; filename=\"${safe(file.name)}\"\r\nContent-Type: $type", file.readBytes())
+        body.write("--$boundary--\r\n".toByteArray())
+        return body.toByteArray() to "multipart/form-data; boundary=$boundary"
+    }
 
     suspend fun get(url: String): SaolaValue = request("GET", url)
 
@@ -263,6 +324,11 @@ object SaolaHttp {
         SaolaRouter.restart()
     }
 
+    internal fun xsrfToken(url: String): String? =
+        runCatching { CookieHandler.getDefault()?.get(URI(url), emptyMap())?.get("Cookie") }.getOrNull()
+            ?.flatMap { it.split(";") }?.map { it.trim() }?.firstOrNull { it.startsWith("XSRF-TOKEN=") }
+            ?.let { URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+
     internal fun isApi(url: String) = SaolaRoutes.apiURL.isNotEmpty() && url.startsWith(SaolaRoutes.apiURL)
 
     private fun buildUrl(url: String, method: String, body: SaolaValue): String {
@@ -282,6 +348,7 @@ object SaolaHttp {
         body: SaolaValue,
         bearer: Boolean,
         extraHeaders: Map<String, String> = emptyMap(),
+        raw: Pair<ByteArray, String>? = null,
     ): SaolaValue {
         val upper = method.uppercase()
         val finalUrl = buildUrl(url, upper, body)
@@ -297,13 +364,22 @@ object SaolaHttp {
         headers["X-Sao-Response"] = "json"
         for ((k, v) in SaolaApp.http.headersSnapshot()) headers.putIfAbsent(k, v)
         headers.putAll(extraHeaders)
-        if (bearer && isApi(finalUrl)) SaolaAuth.store.load()?.let { headers["Authorization"] = "Bearer ${it.access}" }
+        val tokens = if (bearer && isApi(finalUrl)) SaolaAuth.store.load() else null
+        if (tokens != null) {
+            headers["Authorization"] = "Bearer ${tokens.access}"
+        } else if (isApi(finalUrl) && upper != "GET") {
+            // phiên cookie như web (đăng nhập, khách): trả lại cookie XSRF-TOKEN
+            xsrfToken(finalUrl)?.let { headers["X-XSRF-TOKEN"] = it }
+        }
         var payload: String? = null
         if (body != SaolaValue.Null && upper != "GET" && upper != "HEAD") {
             payload = body.toJson()
             if (!headers.containsKey("Content-Type")) headers["Content-Type"] = "application/json"
         }
-        val (status, text) = transport.execute(upper, finalUrl, headers, payload)
+        val (status, text) = if (raw == null) transport.execute(upper, finalUrl, headers, payload) else {
+            headers["Content-Type"] = raw.second
+            transport.upload(upper, finalUrl, headers, raw.first)
+        }
         val parsed = if (text.isEmpty()) SaolaValue.Null else (runCatching { SaolaValue.parse(text) }.getOrNull() ?: SaolaValue.Null)
         if (status !in 200..299) {
             val srvMsg = (parsed["message"] as? SaolaValue.Str)?.v?.let(JS::trim)?.takeIf { it.isNotEmpty() }
@@ -376,6 +452,38 @@ class SaolaHttpService {
     suspend fun post(url: String, body: SaolaValue = SaolaValue.Null) = request("POST", url, body)
     suspend fun put(url: String, body: SaolaValue = SaolaValue.Null) = request("PUT", url, body)
     suspend fun patch(url: String, body: SaolaValue = SaolaValue.Null) = request("PATCH", url, body)
+
+    /** Tải tệp về kho tệp của app dưới tên `name` (Bearer cho URL thuộc `apiURL`); dùng được với `playAudio`. */
+    suspend fun download(url: String, name: String): SaolaValue {
+        val full = resolveUrl(url)
+        val target = SaolaNative.stored(name)
+        withContext(Dispatchers.IO) {
+            for (attempt in 0..1) {
+                val c = java.net.URL(full).openConnection() as java.net.HttpURLConnection
+                try {
+                    if (SaolaHttp.isApi(full)) SaolaAuth.store.load()?.let { c.setRequestProperty("Authorization", "Bearer ${it.access}") }
+                    c.connectTimeout = 10_000
+                    c.readTimeout = 120_000
+                    if (c.responseCode in 200..299) {
+                        c.inputStream.use { i -> target.outputStream().use { o -> i.copyTo(o) } }
+                        return@withContext
+                    }
+                    if (c.responseCode == 401 && attempt == 0 && SaolaHttp.isApi(full) && SaolaAuth.store.load()?.refresh != null && SaolaAuth.refresh()) continue
+                    throw SaolaHttpFailure(c.responseCode)
+                } finally {
+                    c.disconnect()
+                }
+            }
+        }
+        return SaolaValue.Obj(mapOf("data" to SaolaValue.Obj(mapOf("name" to SaolaValue.Str(name)))))
+    }
+
+    /** Gửi tệp trong kho của app (`name` mà `pickFile`/`pickImage`/`capture` trả về) kèm các trường chữ. */
+    suspend fun upload(url: String, field: String, name: String, fields: SaolaValue = SaolaValue.Null): SaolaValue {
+        val file = SaolaNative.stored(name)
+        val form = withContext(Dispatchers.IO) { SaolaHttp.multipart(fields, field, file) }
+        return SaolaValue.Obj(mapOf("data" to SaolaHttp.request("POST", resolveUrl(url), headers = headersSnapshot(), raw = form)))
+    }
 }
 
 /** `App.API` của client (`ApiClient.ts`). */
@@ -632,6 +740,13 @@ object SaolaAuth {
         val body = SaolaValue.Obj(mapOf("email" to SaolaValue.Str(email), "password" to SaolaValue.Str(password), "device_name" to SaolaValue.Str(deviceName)))
         val reply = SaolaHttp.send("POST", route("api.auth.token.issue"), body, bearer = false)
         accept(reply, syncAuth = true)
+    }
+
+    /** `App.Auth.client` của web: đăng nhập theo phiên (cookie) qua `api.auth.login|logout|session`, rồi nhận ảnh chụp `auth`. */
+    suspend fun session(action: String, body: SaolaValue = SaolaValue.Null) {
+        val reply = SaolaHttp.request(if (action == "session") "GET" else "POST", route("api.auth.$action"), body)
+        if (isValidSnapshot(reply["auth"])) runCatching { sync(reply["auth"]) }
+        if (action == "logout") logout()
     }
 
     suspend fun signOut() {

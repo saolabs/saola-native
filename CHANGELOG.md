@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.3 - 2026-12-22
+
+- Swift: `saolaLinkText(_:href:color:underline:)`: liên kết trong đoạn chữ có thể đổi màu và bỏ gạch chân theo CSS của thẻ `<a>`; không truyền thì giữ kiểu liên kết của hệ thống.
+- Lỗi của `App.Http`/`App.Auth` có `error.response = { status, statusCode, data, headers }` như web (`data` là thân trả về, nên `error.response.data.errors` cho lỗi từng field); `error.status` và `error.body` giữ nguyên — Swift, Kotlin.
+- `App.Http.download(url, tên)`: tải tệp về kho tệp của app (Bearer cho URL của `apiURL`, làm mới token khi 401) — Swift, Kotlin.
+- Âm thanh: `playAudio(tên, từGiây?)`, `pauseAudio`, `stopAudio`, `audioStatus` (`playing`, `position`, `duration`) — Swift, Kotlin; iOS đặt phiên âm thanh sang phát.
+- `App.Auth.oauth(routeBắtĐầu, routeĐổiVé, scheme, query?)`: đăng nhập bên thứ ba bằng bảng đăng nhập của hệ thống (`ASWebAuthenticationSession` trên iOS/macOS; trình duyệt hệ thống + liên kết sâu của scheme app trên Android, Activity phải `singleTask`); vé một lần đổi lấy phiên.
+- `App.Http.request(method, url, body)` dùng được cả trong mã chạy trên runtime JavaScript (Swift, Kotlin); trước đây báo «request is not a function».
+- `App.Native.info()` trả thêm `uuid` (mã mới mỗi lần gọi), `timezone` (tên IANA của máy) và `today` (`YYYY-MM-DD` giờ máy) trên Android và iOS.
+- Ngôn ngữ người dùng chọn (`setLocale`) được nhớ qua lần mở app sau (Swift, Kotlin).
+- Android: runtime JavaScript (`JSVal`, `JS2`, thư viện chuẩn, Promise, hẹn giờ) và cầu nối view (`JSBridge`, `JSScript`, `App.*`) cho mã TS do compiler sinh ra.
+- Android: `SaolaMissingScreen` cho route chưa có màn (quay lại / mở trên web) thay dòng chữ kỹ thuật; `SaolaRouter.home()`; ô chạm giữa hàng `SaolaFlexRow`/`SaolaWrapRow` có thể căn giữa (`center`). Mã do compiler mới sinh cần bản này.
+- Android: `SaolaIcon` (biểu tượng từ `<symbol>` của dự án), `SaolaSelect`/`SaolaOption`, `SaolaImage` tải được ảnh từ máy chủ.
+- Android: `fetch`, `Response`, `Headers`, `FormData`, `URLSearchParams` cho mã TS (chưa đọc luồng, chưa huỷ bằng `signal`). `SaolaTransport` có thêm `fetch` (mặc định đi qua `execute`).
+- `URLSearchParams` (iOS): mã hoá như trình duyệt (khoảng trắng thành `+`), nhận mảng cặp, có `getAll`, `set` giữ vị trí. `fetch` làm mới token sắp hết hạn trước khi gọi API.
+- iOS: runtime JS có `App.Native` (trước đây service TS gọi thiết bị hỏng mà không báo gì).
+- `JSBridge.link` (Swift): liên kết có `@click` chạy handler rồi theo liên kết, trừ khi gọi `preventDefault()`.
+- `App.Http.upload(url, field, name, fields)` (Swift, Kotlin): gửi tệp trong kho của app dạng multipart. `SaolaTransport` có thêm `upload` (transport tự viết muốn tải tệp thì ghi đè).
+- `saolaAdd` (Swift, Kotlin): `a + b` của hai giá trị động nối chuỗi hoặc cộng số như JavaScript. Mã do compiler mới sinh cần bản runtime này: phát hành cùng nhau.
+
 ## 0.4.2 - 2026-12-20
 
 - iOS: dự án có CSS riêng thì ẩn thanh điều hướng của hệ thống; vuốt từ mép trái để quay lại.

@@ -3,6 +3,16 @@ import XCTest
 
 /// Chạy mọi vector trong `spec/vectors/i18n.json` (sinh từ TranslationService & HelperService THẬT của client).
 final class I18nVectorTests: XCTestCase {
+    func testChosenLocaleSurvivesANewBoot() throws {
+        SaolaApp.reset()
+        defer { SaolaApp.reset() }
+        let config = try XCTUnwrap(JS.jsonParse(#"{"locale":"vi","fallbackLocale":"vi","messages":{"vi":{"json":{}},"en":{"json":{}}}}"#))
+        try SaolaApp.i18n.applyLanguageConfig(config)
+        try SaolaApp.i18n.setLocale("en")
+        try SaolaApp.i18n.applyLanguageConfig(config) // boot lại: config vẫn ghi "vi"
+        XCTAssertEqual(SaolaApp.i18n.locale, "en")
+    }
+
     func testEveryI18nVectorMatchesTheClient() throws {
         SaolaApp.reset()
         let url = URL(fileURLWithPath: #filePath)

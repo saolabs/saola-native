@@ -250,4 +250,11 @@ final class AppServicesTests: XCTestCase {
         XCTAssertEqual(SaolaRouter.shared.rootRoute?.name, "mobile.auth.index")
         SaolaRouter.reset()
     }
+
+    /// Service TS (runtime JS) phải gọi được thiết bị như view đã biên dịch.
+    func testJavaScriptRuntimeExposesAppNative() async throws {
+        let native = try JS2.get(JS2.makeApp(), "Native")
+        let slept = try await JS2.await(JS2.callMethodKey(native, "sleep", [.num(1)]))
+        XCTAssertTrue(try JS2.truthy(JS2.get(slept, "ok")))
+    }
 }

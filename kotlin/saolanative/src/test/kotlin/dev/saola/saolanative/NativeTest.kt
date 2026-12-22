@@ -57,6 +57,10 @@ class AuthTest {
         override suspend fun execute(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String> {
             seen.add(Triple(method, url, headers)); return handler(method, url, headers)
         }
+        var uploaded = ""
+        override suspend fun upload(method: String, url: String, headers: Map<String, String>, body: ByteArray): Pair<Int, String> {
+            uploaded = String(body); return execute(method, url, headers, null)
+        }
     }
 
     @Before fun setUp() {
@@ -74,6 +78,22 @@ class AuthTest {
         assertEquals(SaolaTokens("A1", "R1"), SaolaAuth.store.load())
         SaolaHttp.get(SaolaRoutes.href("api.todos.index"))
         assertEquals("Bearer A1", t.seen.last().third["Authorization"]); assertNull(t.seen.first().third["Authorization"])
+    }
+
+    @Test fun aMultipartBodyCarriesFieldsAndTheFileWithItsBearer() = runTest {
+        val dir = java.nio.file.Files.createTempDirectory("saola").toFile()
+        val file = java.io.File(dir, "up \"load\".txt").apply { writeText("xin chào") }
+        val form = SaolaHttp.multipart(SaolaValue.parse("""{"parent_id":"p1","skip":null}"""), "file", file)
+        SaolaAuth.store.save(SaolaTokens("A1"))
+        val t = Fake { _, _, _ -> 200 to """{"id":"n1"}""" }; SaolaHttp.transport = t
+        val res = SaolaHttp.request("POST", "https://api.test/api/uploads", raw = form)
+        dir.deleteRecursively()
+        assertEquals(SaolaValue.Str("n1"), res["id"])
+        assertTrue(t.uploaded.contains("name=\"parent_id\"\r\n\r\np1\r\n"))
+        assertFalse(t.uploaded.contains("skip"))
+        assertTrue(t.uploaded.contains("name=\"file\"; filename=\"up _load_.txt\"\r\nContent-Type: text/plain\r\n\r\nxin chào\r\n--"))
+        assertTrue(t.seen.last().third["Content-Type"]!!.startsWith("multipart/form-data"))
+        assertEquals("Bearer A1", t.seen.last().third["Authorization"])
     }
 
     @Test fun theTokenIsNeverSentToAnotherOrigin() = runTest {

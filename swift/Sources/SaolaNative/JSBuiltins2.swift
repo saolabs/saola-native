@@ -21,6 +21,22 @@ public final class JSRegExp: JSObject {
         set { props["lastIndex"] = .num(Double(newValue)) }
     }
 
+    /// ICU reads `[` and `&&` inside a class as set operators; in JavaScript they are plain characters.
+    static func icu(_ source: String) -> String {
+        var out = ""
+        var inClass = false
+        var escaped = false
+        for c in source.replacingOccurrences(of: "[^]", with: "[\\s\\S]") {
+            if escaped { escaped = false }
+            else if c == "\\" { escaped = true }
+            else if inClass && (c == "[" || c == "&") { out.append("\\") }
+            else if c == "[" { inClass = true }
+            else if c == "]" { inClass = false }
+            out.append(c)
+        }
+        return out
+    }
+
     public init(source: String, flags: String) throws {
         self.source = source
         self.flags = flags
@@ -28,7 +44,7 @@ public final class JSRegExp: JSObject {
         if flags.contains("i") { opts.insert(.caseInsensitive) }
         if flags.contains("m") { opts.insert(.anchorsMatchLines) }
         if flags.contains("s") { opts.insert(.dotMatchesLineSeparators) }
-        let translated = source.replacingOccurrences(of: "[^]", with: "[\\s\\S]")
+        let translated = Self.icu(source)
         do { re = try NSRegularExpression(pattern: translated, options: opts) } catch {
             throw JSThrow(JS2.makeError("SyntaxError", "Invalid regular expression: /\(source)/: \(error.localizedDescription)"))
         }
@@ -567,6 +583,22 @@ extension JS2 {
         }
         globals["console"] = .obj(c)
         globals["App"] = makeApp()
+        installClientExports(globals["App"]!)
+        // ponytail: `abort()` chỉ đặt cờ, request đang bay vẫn chạy hết; nối `signal` vào URLSessionTask khi cần huỷ thật
+        globals["AbortController"] = fn("AbortController") { _, _ in
+            let signal = JSObject()
+            signal.props["aborted"] = .bool(false)
+            def(signal, "addEventListener") { _, _ in .undefined }
+            def(signal, "removeEventListener") { _, _ in .undefined }
+            def(signal, "throwIfAborted") { [unowned signal] _, _ in
+                if case .bool(true)? = signal.props["aborted"] { throw JSThrow(makeError("AbortError", "The operation was aborted.")) }
+                return .undefined
+            }
+            let controller = JSObject()
+            controller.props["signal"] = .obj(signal)
+            def(controller, "abort") { _, _ in signal.props["aborted"] = .bool(true); return .undefined }
+            return .obj(controller)
+        }
         globals["crypto"] = JS2.obj([("randomUUID", JS2.fn("randomUUID") { _, _ in .str(UUID().uuidString.lowercased()) })])
         globals["setTimeout"] = fn("setTimeout") { _, a in schedule(arg(a, 0), try num(arg(a, 1)).nanToZero, Array(a.dropFirst(2)), repeating: false) }
         globals["setInterval"] = fn("setInterval") { _, a in schedule(arg(a, 0), try num(arg(a, 1)).nanToZero, Array(a.dropFirst(2)), repeating: true) }

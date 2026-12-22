@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Bảng route theo tên (cùng hợp đồng `docs/URL_AND_ROUTE_RULES.md`): view chỉ gọi `href("tên", params)`.
 /// Hỗ trợ tham số `{param}`, `{param?}`, query `?a=b`, `#hash` và khớp đường dẫn `match(_:)`.
@@ -168,6 +169,16 @@ public enum SaolaRoutes {
     }
 }
 
+/// Biến của `catch (e)` trong script: object như `Error` của client web (`e.message`, `e.status`, `e.errors`).
+public func saolaError(_ error: any Error) -> SaolaValue {
+    let http = error as? SaolaHttp.Failure
+    return .object([
+        "message": .string(http?.message ?? String(describing: error)),
+        "status": .number(Double(http?.status ?? 0)),
+        "errors": http?.body["errors"] ?? .null,
+    ])
+}
+
 /// Máy khách HTTP (JSON) theo hợp đồng Saola v2 (`X-Saola-Client: 2`, `X-Sao-Response: json`, Bearer cho `apiURL`,
 /// tự đồng bộ `auth` snapshot có rào chắn `revision`, truyền query string cho `GET`).
 public enum SaolaHttp {
@@ -197,14 +208,38 @@ public enum SaolaHttp {
         _ url: String,
         _ body: SaolaValue = .null,
         headers: [String: String] = [:],
-        timeout: TimeInterval = 10
+        timeout: TimeInterval = 10,
+        raw: (data: Data, type: String)? = nil
     ) async throws -> SaolaValue {
         do {
-            return try await send(method, url, body, bearer: true, headers: headers, timeout: timeout).data
+            return try await send(method, url, body, bearer: true, headers: headers, timeout: timeout, raw: raw).data
         } catch let failure as Failure where failure.status == 401 && isAPI(url) && SaolaAuth.store.load()?.refresh != nil {
             guard await SaolaAuth.refresh() else { throw failure }
-            return try await send(method, url, body, bearer: true, headers: headers, timeout: timeout).data
+            return try await send(method, url, body, bearer: true, headers: headers, timeout: timeout, raw: raw).data
         }
+    }
+
+    /// Thân `multipart/form-data` gồm các trường chữ và một tệp.
+    static func multipart(_ fields: SaolaValue, field: String, file: URL) throws -> (data: Data, type: String) {
+        let boundary = "SaolaBoundary\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        // tên do người dùng/app khác đặt: không cho phá header của phần
+        func safe(_ s: String) -> String { s.components(separatedBy: CharacterSet(charactersIn: "\"\r\n")).joined(separator: "_") }
+        var body = Data()
+        func part(_ head: String, _ content: Data) {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; \(head)\r\n\r\n".utf8))
+            body.append(content)
+            body.append(Data("\r\n".utf8))
+        }
+        if case .object(let o) = fields {
+            for key in o.keys {
+                let value = o[key] ?? .null
+                if value != .null { part("name=\"\(safe(key))\"", Data(saolaText(value).utf8)) }
+            }
+        }
+        let type = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        part("name=\"\(safe(field))\"; filename=\"\(safe(file.lastPathComponent))\"\r\nContent-Type: \(type)", try Data(contentsOf: file))
+        body.append(Data("--\(boundary)--\r\n".utf8))
+        return (body, "multipart/form-data; boundary=\(boundary)")
     }
 
     public static func get(_ url: String) async throws -> SaolaValue { try await request("GET", url) }
@@ -283,7 +318,8 @@ public enum SaolaHttp {
         _ body: SaolaValue,
         bearer: Bool,
         headers: [String: String] = [:],
-        timeout: TimeInterval = 10
+        timeout: TimeInterval = 10,
+        raw: (data: Data, type: String)? = nil
     ) async throws -> (data: SaolaValue, response: HTTPURLResponse?) {
         let upper = method.uppercased()
         guard let u = buildURL(url, method: upper, body: body) else { throw URLError(.badURL) }
@@ -306,12 +342,19 @@ public enum SaolaHttp {
 
         if bearer, isAPI(finalUrl), let tokens = SaolaAuth.store.load() {
             req.setValue("Bearer \(tokens.access)", forHTTPHeaderField: "Authorization")
+        } else if isAPI(finalUrl), upper != "GET", let xsrf = xsrfToken(session.configuration.httpCookieStorage?.cookies(for: u) ?? []) {
+            // phiên cookie như web (đăng nhập, khách): trả lại cookie XSRF-TOKEN, như `fetch` của module
+            req.setValue(xsrf, forHTTPHeaderField: "X-XSRF-TOKEN")
         }
         if body != .null && upper != "GET" && upper != "HEAD" {
             req.httpBody = try body.jsonData()
             if req.value(forHTTPHeaderField: "Content-Type") == nil {
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
+        }
+        if let raw {
+            req.httpBody = raw.data
+            req.setValue(raw.type, forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await session.data(for: req)
         let httpResp = response as? HTTPURLResponse
@@ -409,6 +452,17 @@ public final class SaolaHttpService: @unchecked Sendable {
     public func post(_ url: String, _ body: SaolaValue = .null) async throws -> SaolaValue { try await request("POST", url, body) }
     public func put(_ url: String, _ body: SaolaValue = .null) async throws -> SaolaValue { try await request("PUT", url, body) }
     public func patch(_ url: String, _ body: SaolaValue = .null) async throws -> SaolaValue { try await request("PATCH", url, body) }
+
+    /// Gửi tệp trong kho của app (`name` mà `pickFile`/`pickImage`/`capture` trả về) kèm các trường chữ.
+    public func upload(_ url: String, _ field: String, _ name: String, _ fields: SaolaValue = .null) async throws -> SaolaValue {
+        let form = try SaolaHttp.multipart(fields, field: field, file: try SaolaNative.file(name))
+        return .object(["data": try await SaolaHttp.request("POST", resolveUrl(url), headers: headersSnapshot(), timeout: 120, raw: form)])
+    }
+
+    /// Tải tệp về kho tệp của app (xem `SaolaHttp.download`); `name` dùng được với `App.Native.playAudio`.
+    public func download(_ url: String, _ name: String) async throws -> SaolaValue {
+        .object(["data": try await SaolaHttp.download(resolveUrl(url), name)])
+    }
 }
 
 /// `App.API` của client (`ApiClient.ts`).

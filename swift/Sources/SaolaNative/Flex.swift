@@ -6,8 +6,11 @@ public struct SaolaWrapRow: Layout {
     public var spacing: CGFloat
     public var rowSpacing: CGFloat
     public var alignment: VerticalAlignment
+    /// `justify-content: center`: canh giữa từng dòng.
+    public var centered: Bool
 
-    public init(spacing: CGFloat = 0, rowSpacing: CGFloat = 0, alignment: VerticalAlignment = .top) {
+    public init(spacing: CGFloat = 0, rowSpacing: CGFloat = 0, alignment: VerticalAlignment = .top, centered: Bool = false) {
+        self.centered = centered
         self.spacing = spacing
         self.rowSpacing = rowSpacing
         self.alignment = alignment
@@ -47,7 +50,8 @@ public struct SaolaWrapRow: Layout {
         var y = bounds.minY
         for row in lines(measure(subviews, width: bounds.width), width: bounds.width) {
             let h = row.map(\.1.height).max() ?? 0
-            var x = bounds.minX
+            let used = row.reduce(0) { $0 + $1.1.width } + spacing * CGFloat(max(0, row.count - 1))
+            var x = bounds.minX + (centered ? max(0, bounds.width - used) / 2 : 0)
             for (i, s) in row {
                 let dy = alignment == .center ? (h - s.height) / 2 : alignment == .bottom ? h - s.height : 0
                 subviews[i].place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(s))
@@ -130,6 +134,11 @@ public struct SaolaTableGroup<Content: View>: View {
 public extension View {
     /// `overflow-x: auto` quanh nội dung không xuống dòng được.
     func saolaScrollX() -> some View { ScrollView(.horizontal, showsIndicators: false) { self }.fixedSize(horizontal: false, vertical: true) }
+
+    /// `data-native-scroll-if`: cuộn dọc khi `when` đúng.
+    @ViewBuilder func saolaScrollY(when: Bool) -> some View {
+        if when { ScrollView { self.frame(maxWidth: .infinity, alignment: .top) } } else { self }
+    }
 }
 
 // CSS `position: sticky; top: …`: phần tử đứng yên ở mép trên vùng cuộn, không vượt quá đáy khối chứa nó.

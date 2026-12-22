@@ -119,12 +119,14 @@ object SaolaRouter {
         private set
 
     private var initialRoute: SaolaRoute? = null
+    private var bootRoute: SaolaRoute? = null
     private val beforeGuards = ArrayList<Pair<UUID, (SaolaRoute, SaolaRoute?) -> Boolean>>()
     private val afterHooks = ArrayList<Pair<UUID, (SaolaRoute, SaolaRoute?) -> Unit>>()
 
     fun setInitial(name: String) {
         val r = SaolaRoute(SaolaRoutes.name(name), path = SaolaRoutes.href(name))
         initialRoute = r
+        bootRoute = r
         if (path.isEmpty()) currentRoute = r
     }
 
@@ -213,11 +215,20 @@ object SaolaRouter {
         if (next != null) for ((_, h) in afterHooks.toList()) h(next, prev)
     }
 
+    /** Về màn đầu lúc khởi động (bỏ cả ngăn xếp). */
+    fun home() {
+        val route = bootRoute ?: return
+        path.clear()
+        initialRoute = route
+        currentRoute = route
+    }
+
     fun currentRouteValue(): SaolaValue = (currentRoute ?: initialRoute)?.toSaolaValue() ?: SaolaValue.Null
 
     fun reset() {
         path.clear()
         initialRoute = null
+        bootRoute = null
         currentRoute = null
         beforeGuards.clear()
         afterHooks.clear()

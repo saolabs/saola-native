@@ -13,6 +13,11 @@ final class ContractTests: XCTestCase {
         Stub.seen = []
     }
 
+    func testDynamicAddJoinsTextOrSumsNumbers() {
+        XCTAssertEqual(saolaText(saolaAdd(SaolaValue("a"), SaolaValue(1.0))), "a1")
+        XCTAssertEqual(saolaNumber(saolaAdd(SaolaValue(2.0), SaolaValue(3.0))), 5)
+    }
+
     @MainActor
     func testRouteMatchingParamsQueryReplaceAndGuards() {
         SaolaRoutes.register([

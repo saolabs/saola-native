@@ -36,14 +36,37 @@ extension JS2 {
         set("Router", router)
 
         // ───── Auth ─────
-        let client = obj([("csrfToken", .undefined)]) // native dùng Bearer, không có CSRF
+        func session(_ action: String) -> JSVal {
+            fnv(action) { a in
+                let body = a.isEmpty ? SaolaValue.null : saola(arg(a, 0))
+                return promiseOf { try await SaolaAuth.session(action, body); return .undefined }
+            }
+        }
+        let client = obj([
+            ("csrfToken", .undefined), // header XSRF do lớp HTTP tự thêm
+            ("login", session("login")),
+            ("logout", session("logout")),
+            ("refresh", session("session")),
+        ])
         let auth = obj([
             ("check", fnv("check") { _ in .bool(SaolaAuth.check()) }),
             ("guest", fnv("guest") { _ in .bool(SaolaAuth.guest()) }),
             ("user", fnv("user") { _ in from(SaolaAuth.user()) }),
             ("id", fnv("id") { _ in from(SaolaAuth.id()) }),
             ("logout", fnv("logout") { _ in SaolaAuth.logout(); return .undefined }),
+            ("subscribe", fnv("subscribe") { a in
+                let notify = listener(arg(a, 0))
+                let off = SaolaAuth.subscribe { _ in notify([]) }
+                return fn("unsubscribe") { _, _ in off(); return .undefined }
+            }),
             ("client", client),
+            // đăng nhập bằng Google… qua bảng đăng nhập hệ thống: oauth(startRoute, exchangeRoute, scheme, query?) → true / false (đã đóng)
+            ("oauth", fnv("oauth") { a in
+                let (start, exchange, scheme) = (try str(arg(a, 0)), try str(arg(a, 1)), try str(arg(a, 2)))
+                var query: [String: String] = [:]
+                if a.count > 3, case .object(let o) = saola(arg(a, 3)) { for (k, v) in o where v != .null { query[k] = saolaText(v) } }
+                return promiseOf { .bool(try await SaolaAuth.oauth(start: start, exchange: exchange, scheme: scheme, query: query)) }
+            }),
         ])
         set("Auth", auth)
 
@@ -77,6 +100,14 @@ extension JS2 {
             ("remove", fnv("remove") { a in .bool(sg.remove(try str(arg(a, 0)))) }),
             ("clear", fnv("clear") { _ in sg.clear(); return .undefined }),
         ]))
+
+        // ───── Native (mọi tên): service TS gọi thiết bị như view đã biên dịch ─────
+        set("Native", .obj(JSNamespace { name in
+            fn(name) { _, a in
+                let args = a.map { saola($0) }
+                return promiseOf { from(try await SaolaNative.call(name, args)) }
+            }
+        }))
 
         // ───── Helper (mọi tên) / Logger / i18n ─────
         set("Helper", .obj(JSNamespace { name in
@@ -118,8 +149,36 @@ extension JS2 {
                 return promiseOf { from(try await http.request(m, url, body)) }
             }
         }
-        set("Http", obj([("get", req("GET")), ("post", req("POST")), ("put", req("PUT")), ("patch", req("PATCH")), ("delete", req("DELETE"))]))
+        let request = fnv("request") { a in
+            let (method, url) = (try str(arg(a, 0)).uppercased(), try str(arg(a, 1)))
+            let body = a.count > 2 ? saola(a[2]) : .null
+            return promiseOf { from(try await http.request(method, url, body)) }
+        }
+        let upload = fnv("upload") { a in
+            let (url, field, name) = (try str(arg(a, 0)), try str(arg(a, 1)), try str(arg(a, 2)))
+            let fields = a.count > 3 ? saola(a[3]) : .null
+            return promiseOf { from(try await http.upload(url, field, name, fields)) }
+        }
+        let download = fnv("download") { a in
+            let (url, name) = (try str(arg(a, 0)), try str(arg(a, 1)))
+            return promiseOf { from(try await http.download(url, name)) }
+        }
+        set("Http", obj([("get", req("GET")), ("post", req("POST")), ("put", req("PUT")), ("patch", req("PATCH")), ("delete", req("DELETE")), ("request", request), ("upload", upload), ("download", download)]))
         return .obj(app)
+    }
+
+    /// Các export khác của `@saolabs/client` mà module app hay nhập: `app(tên?)`, `app.has`, `auth()`, `AuthService`.
+    static func installClientExports(_ app: JSVal) {
+        guard case .obj(let services) = app else { return }
+        let service = fn("app") { _, a in
+            if case .undefined = arg(a, 0) { return app }
+            return services.getOwn(try str(arg(a, 0))) ?? .undefined
+        }
+        if case .obj(let f) = service { f.props["has"] = fnv("has") { a in .bool(services.getOwn(try str(arg(a, 0))) != nil) } }
+        globals["app"] = service
+        globals["auth"] = fn("auth") { _, _ in services.getOwn("Auth") ?? .undefined }
+        // phiên native dùng token, không đồng bộ theo ảnh chụp phiên của server như web
+        globals["AuthService"] = obj([("isSnapshot", fnv("isSnapshot") { _ in .bool(false) })])
     }
 
     /// Promise JS từ một tác vụ async Swift (lỗi `SaolaHttpService.Failure` → object `{message, status, body}`).
@@ -127,7 +186,11 @@ extension JS2 {
         async {
             do { return try await work() } catch let e as SaolaHttp.Failure {
                 let err = makeError("Error", e.message)
-                if case .obj(let o) = err { o.props["status"] = .num(Double(e.status)); o.props["body"] = from(e.body) }
+                if case .obj(let o) = err {
+                    o.props["status"] = .num(Double(e.status)); o.props["body"] = from(e.body)
+                    // cùng dạng với web (`error.response.data`): mã dùng chung đọc lỗi từng field không cần biết nền tảng
+                    o.props["response"] = obj([("status", .num(Double(e.status))), ("statusCode", .num(Double(e.status))), ("data", from(e.body)), ("headers", obj([]))])
+                }
                 throw JSThrow(err)
             }
         }
@@ -146,9 +209,29 @@ public enum JSBridge {
 
     /// Gọi hàm async: chờ Promise; lỗi JS ném ra cho script của view (`try`).
     @MainActor public static func callAsync(_ f: JSVal, _ args: [SaolaValue]) async throws -> SaolaValue {
-        let r = try JS2.call(f, args.map(JS2.from))
-        return JS2.saola(try await JS2.await(r))
+        do {
+            let r = try JS2.call(f, args.map(JS2.from))
+            return JS2.saola(try await JS2.await(r))
+        } catch {
+            SaolaApp.logger.error([.string("native: \(describe(error))")]) // view gọi bằng `try?`: không ghi ở đây là mất
+            throw error
+        }
     }
+
+    /// `<a href @click>` như web: chạy handler với `event`, rồi theo liên kết trừ khi handler gọi `preventDefault()`.
+    @MainActor public static func link(_ run: @escaping @MainActor (SaolaValue) async -> Void, follow: @escaping @MainActor () -> Void) {
+        let prevented = Flag()
+        var e = SaolaObject()
+        if case .object(let o) = event() { e = o }
+        e["preventDefault"] = .function(SaolaFn { _ in prevented.on = true; return .null })
+        let value = SaolaValue.object(e)
+        Task { @MainActor in
+            await run(value)
+            if !prevented.on { follow() }
+        }
+    }
+
+    private final class Flag: @unchecked Sendable { var on = false }
 
     /// `event`/`$event` của handler trong view: object kiểu DOM để mã TS dịch nguyên văn đọc `event.target.value`, gọi `preventDefault()`…
     /// Native không có sự kiện DOM thật: `target.value`/`checked` là giá trị rỗng, các hàm là thao tác rỗng.

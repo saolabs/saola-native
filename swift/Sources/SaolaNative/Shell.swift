@@ -5,9 +5,11 @@ import UIKit
 
 /// Tạo `Text` có gắn liên kết bấm được bên trong một đoạn văn bản (`RichText` / `<a>` inline).
 /// Đường dẫn tương đối trong app được bọc qua scheme `saola-link://local?to=...` để `NativeShell` mở bằng `SaolaRouter.open`.
-public func saolaLinkText(_ label: String, href: String) -> Text {
+/// `color` / `underline` come from the CSS of the `<a>`; without them the platform's link look (tint, underlined) stays.
+public func saolaLinkText(_ label: String, href: String, color: Color? = nil, underline: Bool = true) -> Text {
     var attr = AttributedString(label)
-    attr.underlineStyle = .single
+    if underline { attr.underlineStyle = .single }
+    if let color { attr.foregroundColor = color }
     let t = href.trimmingCharacters(in: .whitespaces)
     if !t.isEmpty && t != "#" {
         if let scheme = URL(string: t)?.scheme?.lowercased(),
@@ -166,15 +168,36 @@ extension View {
 }
 
 #if os(iOS)
-/// Thanh điều hướng bị ẩn thì UIKit tắt luôn cử chỉ vuốt từ mép trái để quay lại; bật lại khi còn màn để quay về.
-extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
-    override open func viewDidLoad() {
-        super.viewDidLoad()
-        interactivePopGestureRecognizer?.delegate = self
+/// Thanh điều hướng bị ẩn thì UIKit tắt luôn cử chỉ vuốt để quay lại: màn được đẩy lên bật lại cho `UINavigationController` chứa nó
+/// (vuốt từ mép trái; iOS 26 vuốt được cả màn hình).
+private final class SaolaPopDelegate: NSObject, UIGestureRecognizerDelegate {
+    static let shared = SaolaPopDelegate()
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let nav = (gestureRecognizer.view?.next as? UIViewController)?.navigationController ?? SaolaPopDelegate.nav else { return false }
+        return nav.viewControllers.count > 1
     }
+    nonisolated(unsafe) static weak var nav: UINavigationController?
+}
 
-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1
+private struct SaolaSwipeBack: UIViewControllerRepresentable {
+    final class Host: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let nav = navigationController else { return }
+            SaolaPopDelegate.nav = nav
+            nav.interactivePopGestureRecognizer?.delegate = SaolaPopDelegate.shared
+            nav.interactivePopGestureRecognizer?.isEnabled = true
+            if #available(iOS 26.0, *) { nav.interactiveContentPopGestureRecognizer?.isEnabled = true }
+        }
+    }
+    func makeUIViewController(context: Context) -> Host { Host() }
+    func updateUIViewController(_ uiViewController: Host, context: Context) {}
+}
+
+extension View {
+    /// Màn nằm trên một màn khác: cho vuốt từ mép trái để quay lại như mọi app iOS.
+    func saolaSwipeBack() -> some View {
+        background(SaolaSwipeBack().frame(width: 0, height: 0).accessibilityHidden(true))
     }
 }
 #endif

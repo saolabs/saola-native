@@ -1,5 +1,13 @@
 package dev.saola.saolanative
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.unit.constrainWidth
@@ -94,6 +102,7 @@ fun SaolaFlexRow(
     verticalAlignment: Alignment.Vertical = Alignment.Top,
     wrap: Boolean = false,
     rowGap: Dp = 0.dp,
+    center: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Layout(content = content, modifier = modifier) { measurables, constraints ->
@@ -129,7 +138,8 @@ fun SaolaFlexRow(
         layout(width, height) {
             var y = 0
             lines.forEachIndexed { li, line ->
-                var x = 0
+                // `justify-content: center` trên hàng xuống dòng: canh từng dòng
+                var x = if (center) max(0, width - line.sumOf { placeables[it].width } - gapPx * max(0, line.size - 1)) / 2 else 0
                 for (i in line) {
                     val p = placeables[i]
                     p.placeRelative(x, y + verticalAlignment.align(p.height, lineHeights[li]))
@@ -196,3 +206,58 @@ fun SaolaTableGroup(content: @Composable () -> Unit) = content()
 /** `overflow-x: auto` quanh nội dung không xuống dòng được. */
 @Composable
 fun Modifier.saolaScrollX(): Modifier = horizontalScroll(rememberScrollState())
+
+/** `display: grid`: cột `fr` là số dương (chia phần còn lại theo tỉ lệ), cột `px` là số âm (dp). */
+@Composable
+fun SaolaGrid(
+    modifier: Modifier = Modifier,
+    columns: List<Float>,
+    gap: Dp = 0.dp,
+    rowGap: Dp = 0.dp,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val gapPx = gap.roundToPx()
+        val rowPx = rowGap.roundToPx()
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
+        val fixed = columns.map { if (it < 0) (-it).dp.roundToPx() else 0 }
+        val parts = columns.map { maxOf(it, 0f) }.sum()
+        val free = maxOf(width - fixed.sum() - gapPx * (columns.size - 1), 0)
+        val widths = columns.indices.map { if (columns[it] < 0) fixed[it] else (free * columns[it] / parts).toInt() }
+        // ô lưới giãn theo bề rộng cột như `justify-items: stretch`
+        val cells = measurables.mapIndexed { i, m ->
+            val w = widths[i % widths.size]
+            m.measure(Constraints(minWidth = w, maxWidth = w))
+        }
+        val rows = cells.chunked(columns.size)
+        val heights = rows.map { row -> row.maxOf { it.height } }
+        layout(width, heights.sum() + rowPx * maxOf(heights.size - 1, 0)) {
+            var y = 0
+            rows.forEachIndexed { r, row ->
+                var x = 0
+                row.forEachIndexed { c, cell ->
+                    cell.placeRelative(x, y)
+                    x += widths[c] + gapPx
+                }
+                y += heights[r] + rowPx
+            }
+        }
+    }
+}
+
+/**
+ * `overflow-y: auto` và `data-native-scroll-if`: cuộn dọc khi `enabled`; `bottom` bám đáy khi nội dung dài thêm mà người
+ * xem đang ở đáy. Đặt sau `weight`: khung cuộn cần chiều cao có giới hạn.
+ */
+@Composable
+fun Modifier.saolaScrollY(enabled: Boolean = true, bottom: Boolean = false): Modifier {
+    val state = rememberScrollState()
+    var seen by remember { mutableIntStateOf(0) }
+    if (bottom) LaunchedEffect(state.maxValue) {
+        if (state.maxValue == Int.MAX_VALUE) return@LaunchedEffect // chưa đo
+        if (state.value >= seen - 80) state.scrollTo(state.maxValue)
+        seen = state.maxValue
+    }
+    // chặn theo chiều cao màn hình: lỡ nằm trong một khung cuộn khác (cao vô hạn) thì Compose không dừng app
+    return if (enabled) heightIn(max = LocalConfiguration.current.screenHeightDp.dp).verticalScroll(state) else this
+}

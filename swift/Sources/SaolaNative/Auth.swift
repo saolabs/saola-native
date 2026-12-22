@@ -263,6 +263,15 @@ public enum SaolaAuth {
         }
     }
 
+    /// `App.Auth.client` của web: đăng nhập theo phiên (cookie) qua `api.auth.login|logout|session`, rồi nhận ảnh chụp
+    /// `auth` server trả về.
+    public static func session(_ action: String, _ body: SaolaValue = .null) async throws {
+        let method = action == "session" ? "GET" : "POST"
+        let reply = try await SaolaHttp.request(method, try route("api.auth.\(action)"), body)
+        if isValidSnapshot(reply["auth"]) { try? sync(reply["auth"]) }
+        if action == "logout" { logout() }
+    }
+
     /// POST `api.auth.token.issue`; lưu cặp token vào `store`. Ném `SaolaHttp.Failure` khi sai thông tin (401/422).
     public static func signIn(email: String, password: String, deviceName: String = "ios") async throws {
         let url = try route("api.auth.token.issue")

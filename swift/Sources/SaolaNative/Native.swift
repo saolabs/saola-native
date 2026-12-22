@@ -20,14 +20,32 @@ public enum SaolaNative {
         let text = { (i: Int) in args.indices.contains(i) ? saolaText(args[i]) : "" }
         do {
             switch name {
+            case "sleep":
+                try await Task.sleep(for: .milliseconds(Int(args.first.map { saolaNumber($0) } ?? 0)))
+                return ok()
             case "info": return info()
             case "notify":
                 return try await notify(text(0), text(1), args.indices.contains(2) ? saolaNumber(args[2]) : 0)
             case "startRecording": return try await startRecording()
             case "stopRecording": return stopRecording()
             case "playAudio":
+                #if os(iOS)
+                try AVAudioSession.sharedInstance().setCategory(.playback)
+                try AVAudioSession.sharedInstance().setActive(true)
+                #endif
                 player = try AVAudioPlayer(contentsOf: try file(text(0)))
+                // `from`: giây bắt đầu phát (nhảy tới đoạn hội thoại); quá cuối tệp thì phát từ đầu
+                if args.indices.contains(1), saolaNumber(args[1]) > 0, saolaNumber(args[1]) < (player?.duration ?? 0) { player?.currentTime = saolaNumber(args[1]) }
                 return player?.play() == true ? ok() : fail("Không phát được tệp.")
+            case "pauseAudio":
+                player?.pause()
+                return ok()
+            case "stopAudio":
+                player?.stop()
+                player = nil
+                return ok()
+            case "audioStatus":
+                return ok([("playing", .bool(player?.isPlaying ?? false)), ("position", .number(((player?.currentTime ?? 0) * 10).rounded() / 10)), ("duration", .number(((player?.duration ?? 0) * 10).rounded() / 10))])
             case "writeFile":
                 try text(1).write(to: try file(text(0)), atomically: true, encoding: .utf8)
                 return ok()
@@ -68,13 +86,21 @@ public enum SaolaNative {
         .object(SaolaObject([("ok", .bool(false)), ("error", .string(message))]))
     }
 
+    private static func today() -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.calendar = Calendar(identifier: .gregorian)
+        format.dateFormat = "yyyy-MM-dd"
+        return format.string(from: Date())
+    }
+
     private static func info() -> SaolaValue {
         #if os(iOS)
         let (platform, version, model) = ("iOS", UIDevice.current.systemVersion, UIDevice.current.model)
         #else
         let (platform, version, model) = ("macOS", ProcessInfo.processInfo.operatingSystemVersionString, "Mac")
         #endif
-        return ok([("platform", .string(platform)), ("version", .string(version)), ("model", .string(model))])
+        return ok([("platform", .string(platform)), ("version", .string(version)), ("model", .string(model)), ("uuid", .string(UUID().uuidString.lowercased())), ("timezone", .string(TimeZone.current.identifier)), ("today", .string(today()))])
     }
 
     // MARK: thông báo
@@ -131,7 +157,7 @@ public enum SaolaNative {
 
     // MARK: tệp
 
-    private static func folder() throws -> URL {
+    private nonisolated static func folder() throws -> URL {
         let base = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let dir = base.appendingPathComponent("saola-files", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -139,7 +165,7 @@ public enum SaolaNative {
     }
 
     /// Chỉ nhận tên tệp trơn: không cho đi ra ngoài thư mục của app.
-    static func file(_ name: String) throws -> URL {
+    nonisolated static func file(_ name: String) throws -> URL {
         guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
             throw CocoaError(.fileWriteInvalidFileName)
         }

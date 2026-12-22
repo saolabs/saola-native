@@ -54,6 +54,7 @@ public final class SaolaRouter: ObservableObject {
     @Published public private(set) var currentRoute: SaolaRoute?
 
     private var initialRoute: SaolaRoute?
+    private var bootRoute: SaolaRoute?
     private var beforeGuards: [(id: UUID, fn: Guard)] = []
     private var afterHooks: [(id: UUID, fn: Hook)] = []
 
@@ -61,6 +62,7 @@ public final class SaolaRouter: ObservableObject {
         let resolvedPath = SaolaRoutes.href(name)
         let route = SaolaRoute(name, path: resolvedPath)
         runOnMain {
+            shared.bootRoute = route
             shared.initialRoute = route
             shared.rootRoute = route
             if shared.path.isEmpty { shared.currentRoute = route }
@@ -154,6 +156,17 @@ public final class SaolaRouter: ObservableObject {
 
     nonisolated public static func back() {
         runOnMain { shared.pop() }
+    }
+
+    /// Back to the first screen, whatever the stack holds.
+    nonisolated public static func home() {
+        runOnMain {
+            guard let route = shared.bootRoute else { return }
+            shared.path.removeAll()
+            shared.initialRoute = route
+            shared.rootRoute = route
+            shared.currentRoute = route
+        }
     }
 
     nonisolated public static func currentRouteValue() -> SaolaValue {
@@ -265,7 +278,13 @@ public struct SaolaRoot: View {
         return NavigationStack(path: $router.path) {
             screen(root)
                 .id(root.name)
-                .navigationDestination(for: SaolaRoute.self) { screen($0).environment(\.saolaCanGoBack, true) }
+                .navigationDestination(for: SaolaRoute.self) { route in
+                    #if os(iOS)
+                    screen(route).environment(\.saolaCanGoBack, true).saolaSwipeBack()
+                    #else
+                    screen(route).environment(\.saolaCanGoBack, true)
+                    #endif
+                }
         }
         .environment(\.saolaInsideRoot, true)
     }

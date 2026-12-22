@@ -102,7 +102,10 @@ extension SaolaNative {
 
     static func openUrl(_ text: String) async -> SaolaValue {
         // chỉ các scheme vô hại: chuỗi từ script không được mở tệp hay app tuỳ ý
-        guard let url = URL(string: text), ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased() ?? "") else {
+        // đường dẫn `/x` mở trên site của app (như SaolaRouter)
+        let base = SaolaRoutes.apiURL.hasSuffix("/") ? String(SaolaRoutes.apiURL.dropLast()) : SaolaRoutes.apiURL
+        let full = text.hasPrefix("/") && !text.hasPrefix("//") ? base + text : text
+        guard let url = URL(string: full), ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased() ?? "") else {
             return fail("Chỉ mở được liên kết http, https, mailto, tel.")
         }
         #if os(iOS)

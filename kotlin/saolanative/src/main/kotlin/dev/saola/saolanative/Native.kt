@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 object SaolaNative {
     private var app: Context? = null
     private var activity = WeakReference<Activity>(null)
+    private var linked = WeakReference<Activity>(null)
     private var recorder: MediaRecorder? = null
     private var recording: File? = null
     private var recordingSince = 0L
@@ -45,7 +46,16 @@ object SaolaNative {
         app = application
         (context as? Activity)?.let { activity = WeakReference(it) }
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityResumed(a: Activity) { activity = WeakReference(a) }
+            override fun onActivityResumed(a: Activity) {
+                // SaolaApp.init chạy trong onCreate của Activity nên onActivityCreated đã qua: gắn ở lần hiện đầu tiên
+                if (a !== linked.get()) {
+                    linked = WeakReference(a)
+                    // liên kết sâu của lượt đăng nhập bên thứ ba tới Activity singleTask qua onNewIntent
+                    (a as? ComponentActivity)?.addOnNewIntentListener { SaolaOAuth.deliver(it.data) }
+                }
+                activity = WeakReference(a)
+                SaolaOAuth.resumed()
+            }
             override fun onActivityCreated(a: Activity, state: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
             override fun onActivityPaused(a: Activity) {}
@@ -60,10 +70,14 @@ object SaolaNative {
         val context = app ?: return@withContext fail("Chưa gọi SaolaApp.init.")
         try {
             when (name) {
+                "sleep" -> { kotlinx.coroutines.delay(args.getOrNull(0)?.let { saolaNumber(it) }?.toLong() ?: 0L); ok() }
                 "info" -> ok(
                     "platform" to SaolaValue.Str("Android"),
                     "version" to SaolaValue.Str(Build.VERSION.RELEASE),
                     "model" to SaolaValue.Str(Build.MODEL),
+                    "uuid" to SaolaValue.Str(java.util.UUID.randomUUID().toString()),
+                    "timezone" to SaolaValue.Str(java.util.TimeZone.getDefault().id),
+                    "today" to SaolaValue.Str(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())),
                 )
                 "notify" -> notify(context, text(0), text(1), args.getOrNull(2)?.let { saolaNumber(it) } ?: 0.0)
                 "startRecording" -> startRecording(context)
@@ -73,9 +87,23 @@ object SaolaNative {
                     player = MediaPlayer().apply {
                         setDataSource(file(context, text(0)).path)
                         prepare()
+                        // `from`: giây bắt đầu phát; quá cuối tệp thì phát từ đầu
+                        val from = args.getOrNull(1)?.let { saolaNumber(it) } ?: 0.0
+                        if (from > 0 && from * 1000 < duration) seekTo((from * 1000).toInt())
                         start()
                     }
                     ok()
+                }
+                "pauseAudio" -> { player?.takeIf { it.isPlaying }?.pause(); ok() }
+                "stopAudio" -> { player?.release(); player = null; ok() }
+                "audioStatus" -> {
+                    val p = player
+                    fun tenth(ms: Int) = Math.round(ms / 100.0) / 10.0
+                    ok(
+                        "playing" to SaolaValue.Bool(p?.isPlaying ?: false),
+                        "position" to SaolaValue.Num(if (p == null) 0.0 else tenth(p.currentPosition)),
+                        "duration" to SaolaValue.Num(if (p == null) 0.0 else tenth(p.duration)),
+                    )
                 }
                 "writeFile" -> { file(context, text(0)).writeText(text(1)); ok() }
                 "readFile" -> ok("text" to SaolaValue.Str(file(context, text(0)).readText()))
@@ -210,6 +238,9 @@ object SaolaNative {
     private fun clipboard(context: Context) = context.getSystemService(ClipboardManager::class.java)
 
     private fun folder(context: Context) = File(context.filesDir, "saola-files").apply { mkdirs() }
+
+    /** Tệp trong kho của app theo tên. */
+    internal fun stored(name: String): File = file(requireNotNull(app) { "Chưa gọi SaolaApp.init." }, name)
 
     /** Chỉ nhận tên tệp trơn: không cho đi ra ngoài thư mục của app. */
     internal fun file(context: Context, name: String): File {

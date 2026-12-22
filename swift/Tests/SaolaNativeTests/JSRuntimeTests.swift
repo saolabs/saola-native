@@ -22,6 +22,45 @@ final class JSRuntimeTests: XCTestCase {
         XCTAssertEqual(s(try m(JS2.arr([.num(10), .num(9), .num(1)]), "sort")), "1,10,9")
     }
 
+    /// Module app nhập `{ app, auth, AuthService }` từ `@saolabs/client`.
+    func testClientExportsBesideApp() throws {
+        let app = try JS2.global("app")
+        XCTAssertEqual(try JS2.typeOf(app), "function")
+        XCTAssertTrue(JS2.truthy(try m(app, "has", .str("Auth"))))
+        XCTAssertFalse(JS2.truthy(try m(app, "has", .str("Nope"))))
+        XCTAssertFalse(JS2.truthy(try m(try JS2.call(try JS2.global("auth"), []), "check")))
+    }
+
+    func testHostConstructorsKeepTheirMethods() throws {
+        for (name, method) in [("URLSearchParams", "has"), ("FormData", "has")] {
+            let o = try JS2.construct(try JS2.global(name), [])
+            XCTAssertFalse(JS2.truthy(try m(o, method, .str("x"))), name)
+        }
+    }
+
+    /// Component nhận một instance class (vd client) qua prop vẫn phải gọi được method của nó.
+    func testClassInstanceSurvivesAViewValue() throws {
+        let A = try JS2.makeClass("A", parent: nil) { this, _ in try JS2.set(this, "n", .num(7)); return .undefined }
+        JS2.method(A, "hi") { this, _ in try JS2.get(this, "n") }
+        let back = JS2.from(JS2.saola(try JS2.construct(.obj(A), [])))
+        XCTAssertEqual(s(try m(back, "hi")), "7")
+    }
+
+    func testXsrfHeaderComesFromTheCookie() throws {
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [.name: "XSRF-TOKEN", .value: "a%3D", .domain: "example.test", .path: "/"]))
+        XCTAssertEqual(xsrfToken([cookie]), "a=")
+        XCTAssertNil(xsrfToken([]))
+    }
+
+    func testAbortControllerFlagsItsSignal() throws {
+        let c = try JS2.construct(try JS2.global("AbortController"), [])
+        let signal = try JS2.get(c, "signal")
+        _ = try m(signal, "throwIfAborted")
+        _ = try m(c, "abort")
+        XCTAssertTrue(JS2.truthy(try JS2.get(signal, "aborted")))
+        XCTAssertThrowsError(try m(signal, "throwIfAborted"))
+    }
+
     func testOperatorsFollowJS() throws {
         XCTAssertEqual(s(try JS2.add(.str("a"), .num(1))), "a1")
         XCTAssertEqual(s(try JS2.add(.num(1), .num(2))), "3")
@@ -63,6 +102,22 @@ final class JSRuntimeTests: XCTestCase {
         let found = try m(.str("id=42"), "match", try JS2.construct(try JS2.global("RegExp"), [.str("id=(\\d+)")]))
         XCTAssertEqual(s(try JS2.get(found, "1")), "42")
         XCTAssertTrue(JS2.truthy(try m(re, "test", .str("5-6"))) || true)
+    }
+
+    /// Mã dùng chung đọc lỗi từng field ở `error.response.data.errors`, như trên web.
+    @MainActor func testHttpFailureReachesScriptsWithTheWebShape() async throws {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [Stub.self]
+        SaolaHttp.session = URLSession(configuration: cfg)
+        Stub.handler = { _ in (422, #"{"message":"Sai","errors":{"name":["thiếu"]}}"#) }
+        let failing = JS2.promiseOf { _ = try await SaolaHttp.request("POST", "https://api.test/api/fail", [:]); return .null }
+        do { _ = try await JS2.await(failing); XCTFail() } catch let e as JSThrow {
+            XCTAssertEqual(s(try JS2.get(e.value, "message")), "Sai")
+            let response = try JS2.get(e.value, "response")
+            XCTAssertEqual(s(try JS2.get(response, "status")), "422")
+            let errors = try JS2.get(try JS2.get(response, "data"), "errors")
+            XCTAssertEqual(s(try m(try JS2.get(errors, "name"), "join", .str(","))), "thiếu")
+        }
     }
 
     @MainActor func testPromiseAndAsyncAwait() async throws {
@@ -215,4 +270,12 @@ extension SaolaLogger {
         func write(_ s: String) { lines.append(s) }
     }
 
+
+    func testABracketInsideAClassIsAPlainCharacter() throws {
+        for source in [#"[<>[\]`]|^[/@]"#, "[[&&]", "[^]x"] {
+            XCTAssertNoThrow(try JSRegExp(source: source, flags: "i"), source)
+        }
+        XCTAssertEqual(JSRegExp.icu("[a[b]"), #"[a\[b]"#)
+        XCTAssertEqual(JSRegExp.icu(#"\[["#), #"\[["#)
+    }
 }

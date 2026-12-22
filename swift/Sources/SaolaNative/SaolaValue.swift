@@ -12,6 +12,8 @@ public final class SaolaFn: @unchecked Sendable {
 public struct SaolaObject: Equatable, Sendable, ExpressibleByDictionaryLiteral, Sequence {
     private var dict: [String: SaolaValue]
     private var inserted: [String]
+    /// Instance của class JS mà object này chép ra: giữ để đưa lại cho mã TS vẫn còn method. Không tính khi so sánh.
+    nonisolated(unsafe) var host: AnyObject?
 
     public init() { dict = [:]; inserted = [] }
     public init(dictionaryLiteral elements: (String, SaolaValue)...) {
@@ -29,6 +31,7 @@ public struct SaolaObject: Equatable, Sendable, ExpressibleByDictionaryLiteral, 
     public subscript(key: String) -> SaolaValue? {
         get { dict[key] }
         set {
+            host = nil // bản sao đã sửa thì không còn là đối tượng gốc
             if let newValue {
                 if dict.updateValue(newValue, forKey: key) == nil { inserted.append(key) }
             } else if dict.removeValue(forKey: key) != nil {

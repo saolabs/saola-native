@@ -156,3 +156,24 @@ public final class SaolaLive: @unchecked Sendable {
         #endif
     }
 }
+
+extension SaolaHttp {
+    /// Tải một tệp (nhạc, ảnh…) về kho tệp của app dưới tên `name`; URL thuộc `apiURL` được gắn Bearer như `request`.
+    static func download(_ url: String, _ name: String) async throws -> SaolaValue {
+        guard let u = URL(string: url) else { throw URLError(.badURL) }
+        var req = URLRequest(url: u, timeoutInterval: 120)
+        if isAPI(url), let tokens = SaolaAuth.store.load() {
+            req.setValue("Bearer \(tokens.access)", forHTTPHeaderField: "Authorization")
+        }
+        let (temp, response) = try await session.download(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            if status == 401, isAPI(url), SaolaAuth.store.load()?.refresh != nil { _ = await SaolaAuth.refresh() }
+            throw Failure(status: status)
+        }
+        let target = try SaolaNative.file(name)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: temp, to: target)
+        return .object(["name": .string(name)])
+    }
+}

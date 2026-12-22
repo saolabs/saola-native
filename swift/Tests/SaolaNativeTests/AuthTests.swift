@@ -44,6 +44,26 @@ final class AuthTests: XCTestCase {
         XCTAssertNil(Stub.seen.first?.value(forHTTPHeaderField: "Authorization"), "đăng nhập không gửi Bearer")
     }
 
+    func testUploadSendsTheStoredFileAndFieldsAsMultipart() async throws {
+        let name = "up load.txt"
+        try Data("xin chào".utf8).write(to: try SaolaNative.file(name))
+        defer { try? FileManager.default.removeItem(at: try! SaolaNative.file(name)) }
+        let form = try SaolaHttp.multipart(.object(["parent_id": .string("p1"), "skip": .null]), field: "file", file: try SaolaNative.file(name))
+        let text = String(decoding: form.data, as: UTF8.self)
+        XCTAssertTrue(form.type.hasPrefix("multipart/form-data; boundary=SaolaBoundary"))
+        XCTAssertTrue(text.contains("name=\"parent_id\"\r\n\r\np1\r\n"), text)
+        XCTAssertFalse(text.contains("skip"), text)
+        XCTAssertTrue(text.contains("name=\"file\"; filename=\"up load.txt\"\r\nContent-Type: text/plain\r\n\r\nxin chào\r\n--"), text)
+
+        SaolaAuth.store.save(SaolaTokens(access: "A1"))
+        Stub.handler = { _ in (200, #"{"id":"n1"}"#) }
+        let res = try await SaolaApp.http.upload("https://api.test/api/uploads", "file", name)
+        XCTAssertEqual(res["data"]["id"], .string("n1"))
+        XCTAssertEqual(Stub.seen.last?.httpMethod, "POST")
+        XCTAssertTrue(Stub.seen.last?.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("multipart/form-data") == true)
+        XCTAssertEqual(Stub.seen.last?.value(forHTTPHeaderField: "Authorization"), "Bearer A1")
+    }
+
     func testTheTokenIsNeverSentToAnotherOrigin() async throws {
         SaolaAuth.store.save(SaolaTokens(access: "A1"))
         Stub.handler = { _ in (200, "{}") }

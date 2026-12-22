@@ -17,3 +17,17 @@ public extension Color {
         #endif
     }
 }
+
+/// `<input type="checkbox">`: ô vuông đúng cỡ CSS như web, thay cho công tắc mặc định của SwiftUI (rộng 51pt, đè lên chữ).
+public struct SaolaCheckboxStyle: ToggleStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+    }
+}

@@ -639,6 +639,7 @@ public enum JS2 {
         case .string(let s): return .str(s)
         case .array(let a): return arr(a.map(from))
         case .object(let o):
+            if let host = o.host as? JSObject { return .obj(host) }
             let r = JSObject()
             for (k, x) in o.entries { r.props[k] = from(x) }
             return .obj(r)
@@ -673,6 +674,7 @@ public enum JS2 {
                 if case .obj(let f) = x, f is JSFunction { continue }
                 out[k] = saola(x, depth: depth + 1)
             }
+            if let proto = o.proto, proto !== JS2.objectProto { out.host = o } // instance của class
             return .object(out)
         }
     }

@@ -18,6 +18,7 @@ class SaolaI18n {
 
     private data class Snapshot(val revision: Int, val messages: SaolaValue.Obj, val scope: String?)
 
+    private val SAVED_LOCALE = "saola.locale"
     private val lock = Any()
     private var _locale = "en"
     private var _fallbackLocale = "en"
@@ -64,6 +65,11 @@ class SaolaI18n {
         val cats = config["catalogs"] as? SaolaValue.Obj
         if (cats != null) {
             for ((lang, snap) in cats.orderedEntries()) install(lang, snap)
+        }
+        // ngôn ngữ người dùng đã chọn lần trước (chỉ i18n của app)
+        if (this === SaolaApp.i18n) {
+            val saved = (SaolaApp.storage.get(SAVED_LOCALE) as? SaolaValue.Str)?.v
+            if (saved != null) synchronized(lock) { if (messages.containsKey(saved) || catalogs.containsKey(saved)) _locale = saved }
         }
         syncLocale()
         SaolaAppState.bumpLocale()
@@ -126,6 +132,7 @@ class SaolaI18n {
             if (locale == _locale) false else { _locale = locale; true }
         }
         if (changed) {
+            if (this === SaolaApp.i18n) SaolaApp.storage.set(SAVED_LOCALE, SaolaValue.Str(locale))
             syncLocale()
             SaolaAppState.bumpLocale()
             SaolaApp.event.emit("saola:locale-change", SaolaValue.obj("locale" to SaolaValue.Str(locale)))

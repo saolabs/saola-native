@@ -53,6 +53,7 @@ object SaolaApp {
         val appCtx = context.applicationContext
         SaolaAuth.store = SaolaKeystoreStore(appCtx)
         storage.useBackend(SaolaSharedPrefsStorageBackend(appCtx))
+        java.net.CookieHandler.setDefault(SaolaCookies)
         SaolaNative.init(context)
     }
 
@@ -117,6 +118,22 @@ object SaolaApp {
 }
 
 /** `App.Logger`: cấp độ, tiền tố, lịch sử có giới hạn; mặc định ghi qua `android.util.Log`. */
+/** Phiên cookie như web (đăng nhập, khách): `HttpURLConnection` đọc/ghi kho cookie bền của hệ thống. */
+private object SaolaCookies : java.net.CookieHandler() {
+    override fun get(uri: java.net.URI, headers: Map<String, List<String>>): Map<String, List<String>> {
+        val cookie = android.webkit.CookieManager.getInstance().getCookie(uri.toString()) ?: return emptyMap()
+        return mapOf("Cookie" to listOf(cookie))
+    }
+
+    override fun put(uri: java.net.URI, headers: Map<String, List<String>>) {
+        val jar = android.webkit.CookieManager.getInstance()
+        for ((name, values) in headers) {
+            if (name.equals("Set-Cookie", ignoreCase = true)) values.forEach { jar.setCookie(uri.toString(), it) }
+        }
+        jar.flush()
+    }
+}
+
 class SaolaLogger {
     enum class Level(val priority: Int, val label: String) {
         DEBUG(0, "debug"),

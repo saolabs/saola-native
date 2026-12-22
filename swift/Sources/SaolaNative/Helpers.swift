@@ -86,6 +86,13 @@ public func saolaConcat(_ v: SaolaValue, _ rest: SaolaValue...) -> SaolaValue {
 /// `Number(x)`: chuỗi không đọc được thành số là `NaN` như JS.
 public func saolaNumber(_ v: SaolaValue) -> Double { JS.num(v) }
 
+/// `a + b` của hai giá trị động, như JavaScript: có một bên là chuỗi thì nối, còn lại cộng số.
+public func saolaAdd(_ a: SaolaValue, _ b: SaolaValue) -> SaolaValue {
+    if case .string = a { return SaolaValue(saolaText(a) + saolaText(b)) }
+    if case .string = b { return SaolaValue(saolaText(a) + saolaText(b)) }
+    return SaolaValue(saolaNumber(a) + saolaNumber(b))
+}
+
 /// `@for(i = a; i < b; i++)`: các số nguyên trong [a, b) hoặc [a, b] khi `inclusive`.
 public func saolaRange(_ a: Double, _ b: Double, inclusive: Bool = false) -> [Int] {
     let lo = Int(a.rounded(.up)), hi = Int(b.rounded(.down))

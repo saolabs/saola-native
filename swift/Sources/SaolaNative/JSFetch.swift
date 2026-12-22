@@ -6,14 +6,24 @@ import Foundation
 final class JSFormData: JSObject {
     var entries: [(String, JSVal)] = []
     override var className: String { "FormData" }
-    init() { super.init(proto: JS2.objectProto) }
+    override init(proto: JSObject? = nil) { super.init(proto: proto ?? JS2.objectProto) }
 }
 
 final class JSParams: JSObject {
     var entries: [(String, String)] = []
     override var className: String { "URLSearchParams" }
-    init() { super.init(proto: JS2.objectProto) }
-    var query: String { entries.map { "\(Enc.uriComponent($0.0))=\(Enc.uriComponent($0.1))" }.joined(separator: "&") }
+    override init(proto: JSObject? = nil) { super.init(proto: proto ?? JS2.objectProto) }
+    // cùng cách mã hoá `application/x-www-form-urlencoded` của trình duyệt (khoảng trắng thành `+`)
+    var query: String { entries.map { "\(JSParams.encode($0.0))=\(JSParams.encode($0.1))" }.joined(separator: "&") }
+    static func encode(_ s: String) -> String {
+        s.utf8.map { b in
+            switch b {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2A, 0x2D, 0x2E, 0x5F: return String(UnicodeScalar(b))
+            case 0x20: return "+"
+            default: return String(format: "%%%02X", b)
+            }
+        }.joined()
+    }
 }
 
 /// Phản hồi đã đọc xong; `json()`/`text()` trả Promise như `Response`.
@@ -74,7 +84,7 @@ extension JS2 {
 
     static func bootFetch() {
         let fdProto = JSObject(proto: objectProto)
-        _ = makeCtor("FormData", proto: fdProto, alloc: { _ in JSFormData() }) { t, _ in t }
+        _ = makeCtor("FormData", proto: fdProto, alloc: { JSFormData(proto: $0) }) { t, _ in t }
         func fd(_ t: JSVal) throws -> JSFormData { if case .obj(let f as JSFormData) = t { return f }; throw typeError("not FormData") }
         def(fdProto, "append") { t, a in try fd(t).entries.append((try str(arg(a, 0)), arg(a, 1))); return .undefined }
         def(fdProto, "set") { t, a in
@@ -92,13 +102,20 @@ extension JS2 {
         def(fdProto, "entries") { t, _ in arr(try fd(t).entries.map { arr([.str($0.0), $0.1]) }) }
 
         let upProto = JSObject(proto: objectProto)
-        _ = makeCtor("URLSearchParams", proto: upProto, alloc: { _ in JSParams() }) { t, a in
+        _ = makeCtor("URLSearchParams", proto: upProto, alloc: { JSParams(proto: $0) }) { t, a in
             guard case .obj(let p as JSParams) = t else { return t }
             switch arg(a, 0) {
             case .str(let s):
                 for part in s.drop(while: { $0 == "?" }).split(separator: "&") {
                     let kv = part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                     p.entries.append((Enc.decodeURI(String(kv[0]).replacingOccurrences(of: "+", with: "%20")), kv.count > 1 ? Enc.decodeURI(String(kv[1]).replacingOccurrences(of: "+", with: "%20")) : ""))
+                }
+            case .obj(let other as JSParams):
+                p.entries += other.entries
+            case .obj(let list as JSArray):
+                for item in list.items {
+                    guard case .obj(let pair as JSArray) = item, pair.items.count == 2 else { throw typeError("URLSearchParams: mỗi phần tử phải là [tên, giá trị]") }
+                    p.entries.append((try str(pair.items[0]), try str(pair.items[1])))
                 }
             case .obj(let o):
                 for k in o.ownKeys() { p.entries.append((k, try str(o.getOwn(k) ?? .undefined))) }
@@ -110,10 +127,13 @@ extension JS2 {
         def(upProto, "append") { t, a in try ps(t).entries.append((try str(arg(a, 0)), try str(arg(a, 1)))); return .undefined }
         def(upProto, "set") { t, a in
             let p = try ps(t), k = try str(arg(a, 0))
-            p.entries.removeAll { $0.0 == k }; p.entries.append((k, try str(arg(a, 1))))
+            // như trình duyệt: giữ vị trí của khoá đầu tiên
+            let at = p.entries.firstIndex { $0.0 == k }
+            p.entries.removeAll { $0.0 == k }; p.entries.insert((k, try str(arg(a, 1))), at: at ?? p.entries.count)
             return .undefined
         }
         def(upProto, "get") { t, a in let k = try str(arg(a, 0)); return try ps(t).entries.first { $0.0 == k }.map { .str($0.1) } ?? .null }
+        def(upProto, "getAll") { t, a in let k = try str(arg(a, 0)); return arr(try ps(t).entries.filter { $0.0 == k }.map { .str($0.1) }) }
         def(upProto, "has") { t, a in let k = try str(arg(a, 0)); return .bool(try ps(t).entries.contains { $0.0 == k }) }
         def(upProto, "delete") { t, a in let k = try str(arg(a, 0)); try ps(t).entries.removeAll { $0.0 == k }; return .undefined }
         def(upProto, "toString") { t, _ in .str(try ps(t).query) }
@@ -145,12 +165,15 @@ extension JS2 {
             Task { @MainActor in
                 guard let u = URL(string: url) else { out.reject(makeError("TypeError", "Failed to parse URL from \(url)")); return }
                 var req = URLRequest(url: u, timeoutInterval: 30)
+                if SaolaHttp.isAPI(url), SaolaAuth.needsProactiveRotation() { _ = await SaolaAuth.refresh() }
                 req.httpMethod = m
                 req.setValue("2", forHTTPHeaderField: "X-Saola-Client")
                 for (k, v) in SaolaApp.http.headersSnapshot() { req.setValue(v, forHTTPHeaderField: k) }
                 for (k, v) in h { req.setValue(v, forHTTPHeaderField: k) }
                 // Bearer thay cookie/CSRF (AGENTS.md): token không bao giờ nằm trong HTML/SSR, chỉ ở header gọi API
                 if SaolaHttp.isAPI(url), let tokens = SaolaAuth.store.load() { req.setValue("Bearer \(tokens.access)", forHTTPHeaderField: "Authorization") }
+                // khách chưa đăng nhập đi bằng phiên cookie như web: trả lại cookie XSRF-TOKEN (quy ước Laravel, như axios)
+                else if SaolaHttp.isAPI(url), let xsrf = xsrfToken(SaolaHttp.session.configuration.httpCookieStorage?.cookies(for: u) ?? []) { req.setValue(xsrf, forHTTPHeaderField: "X-XSRF-TOKEN") }
                 req.httpBody = b
                 do {
                     let (data, resp) = try await SaolaHttp.session.data(for: req)
@@ -168,4 +191,9 @@ extension JS2 {
             return .obj(out)
         }
     }
+}
+
+/// Giá trị header `X-XSRF-TOKEN` từ cookie `XSRF-TOKEN` (cookie được mã hoá theo URL).
+func xsrfToken(_ cookies: [HTTPCookie]) -> String? {
+    cookies.first { $0.name == "XSRF-TOKEN" }.map { $0.value.removingPercentEncoding ?? $0.value }
 }
