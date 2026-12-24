@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.4 - 2026-12-24
 
 - Sửa: đăng nhập xong, màn dùng `__auth__` có thể mất phần dành cho người dùng cho tới khi mở lại app. Route trang chỉ đọc phiên cookie nên trả "khách" cho app dùng Bearer; app còn token thì nay bỏ qua ảnh chụp khách đó — Swift, Kotlin.
 
