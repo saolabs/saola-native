@@ -1,5 +1,9 @@
 # Changelog
 
+## Chưa phát hành
+
+- Sửa: đăng nhập xong, màn dùng `__auth__` có thể mất phần dành cho người dùng cho tới khi mở lại app. Route trang chỉ đọc phiên cookie nên trả "khách" cho app dùng Bearer; app còn token thì nay bỏ qua ảnh chụp khách đó — Swift, Kotlin.
+
 ## 0.4.3 - 2026-12-22
 
 - Swift: `saolaLinkText(_:href:color:underline:)`: liên kết trong đoạn chữ có thể đổi màu và bỏ gạch chân theo CSS của thẻ `<a>`; không truyền thì giữ kiểu liên kết của hệ thống.

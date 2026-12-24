@@ -365,6 +365,12 @@ public enum SaolaAuth {
         }
     }
 
+    /// Ảnh chụp hợp lệ mà guard mặc định không có người dùng.
+    static func isGuestSnapshot(_ snapshot: SaolaValue) -> Bool {
+        guard case .string(let g) = snapshot["defaultGuard"] else { return true }
+        return snapshot["guards"][g]["user"] == .null
+    }
+
     private static func validateUser(_ user: SaolaValue) throws {
         if user == .null { return }
         guard case .object(let o) = user, let id = o["id"] else {

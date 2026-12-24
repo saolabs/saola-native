@@ -119,6 +119,15 @@ final class ContractTests: XCTestCase {
         _ = try await SaolaHttp.fetchPage("https://api.test/api/page")
         XCTAssertEqual(SaolaAuth.id(), 99, "request cũ không được ghi đè phiên mới hơn")
 
+        // Trang trả "khách" (route trang chỉ đọc cookie): còn token thì vẫn đăng nhập, hết token thì theo server
+        Stub.handler = { _ in (200, #"{"data":{"todos":[]},"view":"mobile.todos","auth":{"version":1,"defaultGuard":"web","guards":{"web":{"user":null}}}}"#) }
+        SaolaAuth.store = SaolaMemoryStore(SaolaTokens(access: "A"))
+        _ = try await SaolaHttp.fetchPage("https://api.test/api/page")
+        XCTAssertEqual(SaolaAuth.id(), 99, "còn token thì trang khách không đăng xuất app")
+        SaolaAuth.store.save(nil)
+        _ = try await SaolaHttp.fetchPage("https://api.test/api/page")
+        XCTAssertTrue(SaolaAuth.guest())
+
         // 4. 422 preserves server message and full body
         Stub.handler = { _ in (422, #"{"message":"The title field is required.","errors":{"title":["Required"]}}"#) }
         do {

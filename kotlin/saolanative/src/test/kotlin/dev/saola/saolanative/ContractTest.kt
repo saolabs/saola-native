@@ -113,6 +113,15 @@ class ContractTest {
         SaolaHttp.fetchPage("https://api.test/api/page")
         assertEquals(SaolaValue.Num(99.0), SaolaAuth.id())
 
+        // Trang trả "khách" (route trang chỉ đọc cookie): còn token thì vẫn đăng nhập, hết token thì theo server
+        SaolaHttp.transport = AuthTest.Fake { _, _, _ -> 200 to """{"data":{"todos":[]},"view":"mobile.todos","auth":{"version":1,"defaultGuard":"web","guards":{"web":{"user":null}}}}""" }
+        SaolaAuth.store = SaolaMemoryStore(SaolaTokens("A"))
+        SaolaHttp.fetchPage("https://api.test/api/page")
+        assertEquals(SaolaValue.Num(99.0), SaolaAuth.id())
+        SaolaAuth.store.save(null)
+        SaolaHttp.fetchPage("https://api.test/api/page")
+        assertTrue(SaolaAuth.guest())
+
         SaolaHttp.transport = AuthTest.Fake { _, _, _ ->
             422 to """{"message":"The title field is required.","errors":{"title":["Required"]}}"""
         }

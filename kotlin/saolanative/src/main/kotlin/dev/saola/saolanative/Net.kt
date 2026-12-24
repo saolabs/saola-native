@@ -290,7 +290,6 @@ object SaolaHttp {
 
     /** Gọi trang theo giao thức phong bì `{ data, view?, auth?, i18n? }` của Saola server. */
     suspend fun fetchPage(url: String, headers: Map<String, String> = emptyMap()): SaolaValue {
-        val authRev = SaolaAuth.revision
         val payload = request("GET", url, SaolaValue.Null, headers = headers)
         if (payload is SaolaValue.Obj && payload.v.containsKey("data") &&
             (payload.v.containsKey("view") || payload.v.containsKey("viewContext") || payload.v.containsKey("auth") || payload.v.containsKey("i18n"))
@@ -300,10 +299,6 @@ object SaolaHttp {
                 runCatching { SaolaApp.i18n.applyLanguageConfig(i18n) }
             }
             applyPageLocale(payload.v)
-            val authSnap = payload.v["auth"]
-            if (isApi(url) && SaolaAuth.revision == authRev && authSnap != null && SaolaAuth.isValidSnapshot(authSnap)) {
-                runCatching { SaolaAuth.sync(authSnap) }
-            }
             return payload.v["data"] ?: SaolaValue.Null
         }
         return payload
@@ -385,7 +380,11 @@ object SaolaHttp {
             val srvMsg = (parsed["message"] as? SaolaValue.Str)?.v?.let(JS::trim)?.takeIf { it.isNotEmpty() }
             throw SaolaHttpFailure(status, srvMsg ?: "HTTP $status", parsed)
         }
-        if (bearer && isApi(finalUrl) && SaolaAuth.revision == authRevision && SaolaAuth.isValidSnapshot(parsed["auth"])) {
+        // Route trang chỉ đọc phiên cookie nên trả "khách" cho app dùng Bearer: còn token thì ảnh chụp khách không phải là đăng xuất
+        // (token hết hiệu lực được báo bằng 401 hoặc `restore()`).
+        if (bearer && isApi(finalUrl) && SaolaAuth.revision == authRevision && SaolaAuth.isValidSnapshot(parsed["auth"]) &&
+            !(SaolaAuth.isSignedIn && SaolaAuth.isGuestSnapshot(parsed["auth"]))
+        ) {
             runCatching { SaolaAuth.sync(parsed["auth"]) }
         }
         return parsed
@@ -814,6 +813,12 @@ object SaolaAuth {
             if (isValidSnapshot(reply["auth"])) runCatching { sync(reply["auth"], SaolaAuthChange.Source.LOGIN) }
             else if (reply["user"] is SaolaValue.Obj) runCatching { login(reply["user"]) }
         }
+    }
+
+    /** Ảnh chụp hợp lệ mà guard mặc định không có người dùng. */
+    internal fun isGuestSnapshot(snapshot: SaolaValue): Boolean {
+        val g = (snapshot["defaultGuard"] as? SaolaValue.Str)?.v ?: return true
+        return snapshot["guards"][g]["user"] is SaolaValue.Null
     }
 
     internal fun isValidSnapshot(snapshot: SaolaValue): Boolean {

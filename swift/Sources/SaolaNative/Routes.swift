@@ -246,7 +246,6 @@ public enum SaolaHttp {
 
     /// Gọi trang theo giao thức phong bì `{ data, view?, auth?, i18n? }` của Saola server.
     public static func fetchPage(_ url: String, headers: [String: String] = [:], timeout: TimeInterval = 10) async throws -> SaolaValue {
-        let authRev = SaolaAuth.revision
         let reply: (data: SaolaValue, response: HTTPURLResponse?)
         do {
             reply = try await send("GET", url, .null, bearer: true, headers: headers, timeout: timeout)
@@ -263,9 +262,6 @@ public enum SaolaHttp {
                 try? SaolaApp.i18n.applyLanguageConfig(i18n)
             }
             applyPageLocale(o)
-            if isAPI(url), SaolaAuth.revision == authRev, let authSnap = o["auth"], SaolaAuth.isValidSnapshot(authSnap) {
-                try? SaolaAuth.sync(authSnap)
-            }
             return o["data"] ?? .null
         }
         return payload
@@ -366,7 +362,10 @@ public enum SaolaHttp {
         }
 
         // Chỉ đồng bộ auth khi phản hồi từ apiURL và không có login/logout chen ngang lúc đang chờ.
-        if bearer, isAPI(finalUrl), SaolaAuth.revision == authRevision, SaolaAuth.isValidSnapshot(parsed["auth"]) {
+        // Route trang chỉ đọc phiên cookie nên trả "khách" cho app dùng Bearer: còn token thì ảnh chụp khách không phải là đăng xuất
+        // (token hết hiệu lực được báo bằng 401 hoặc `restore()`).
+        if bearer, isAPI(finalUrl), SaolaAuth.revision == authRevision, SaolaAuth.isValidSnapshot(parsed["auth"]),
+           !(SaolaAuth.isSignedIn && SaolaAuth.isGuestSnapshot(parsed["auth"])) {
             try? SaolaAuth.sync(parsed["auth"])
         }
         return (parsed, httpResp)
