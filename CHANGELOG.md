@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.6 - 2026-12-26
+
+- Sửa (iOS): `SaolaTextInput` còn để mất một chữ ở giữa khi gõ rất nhanh lúc máy bận: lượt vẽ đang dở ghi chữ cũ đè lên ô trước khi phím bị sót được gán lại. Nay gán ngay khi UIKit báo nên lượt vẽ dùng chữ mới. Lớp này dùng được ngoài view sinh từ `.sao` (saola-ui dùng chung).
+
 ## 0.4.5 - 2026-12-26
 
 - iOS: `SaolaTextInput` bọc ô chữ của view sinh từ `.sao` để không mất phím khi gõ nhanh: SwiftUI bỏ sót phím tới giữa lúc đang vẽ, phím cuối bị sót thì mất khi rời ô.
