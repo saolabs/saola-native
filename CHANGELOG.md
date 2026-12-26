@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.5 - 2026-12-26
 
 - iOS: `SaolaTextInput` bọc ô chữ của view sinh từ `.sao` để không mất phím khi gõ nhanh: SwiftUI bỏ sót phím tới giữa lúc đang vẽ, phím cuối bị sót thì mất khi rời ô.
 
