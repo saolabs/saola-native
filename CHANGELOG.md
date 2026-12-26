@@ -4,6 +4,12 @@
 
 - Sửa (iOS): vừa chuyển sang ô khác rồi gõ ngay thì chữ lọt sang ô vừa rời, kể cả mật khẩu lọt sang ô email. `SaolaTextInput` nay chỉ nhận chữ của đúng ô nó bọc.
 - Swift: `saolaMaxWidth(_:)`: trần bề ngang cho phần tử ôm nội dung, như `max-width` của CSS. Mã do compiler mới sinh cần bản này.
+- Kotlin: `SaolaFixed(…)` đặt nội dung lên lớp phủ của `SaolaShell` cho `position: fixed`, co theo bàn phím. Mã do compiler mới sinh cần bản này.
+- Kotlin: `SaolaTextField(multiline = true)` cho `<textarea>`: tự cao theo chữ tới 45% khoảng còn thấy rồi cuộn bên trong, trang cuộn theo con trỏ khi gõ.
+- Kotlin: `SaolaCheckbox`: ô tích theo cỡ CSS, như `SaolaCheckboxStyle` của SwiftUI.
+- Sửa (Android): app gán chữ mới cho ô đang gõ thì con trỏ về cuối thay vì kẹt ở chỗ cũ.
+- Sửa (Android): hàng flex một dòng có `min-height` căn `align-items` theo cả chiều cao hàng.
+- Swift: `saolaFixed(enabled:)`: ghim theo điều kiện.
 
 ## 0.4.6 - 2026-12-26
 

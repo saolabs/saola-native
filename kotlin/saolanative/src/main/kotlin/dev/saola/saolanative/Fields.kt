@@ -1,9 +1,16 @@
 package dev.saola.saolanative
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -15,15 +22,36 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 
@@ -48,9 +76,29 @@ fun Modifier.saoSide(side: SaoSide, width: Double, color: Color): Modifier = if 
     }
 }
 
+/** Giá trị để vẽ: đang gõ thì giữ con trỏ; chữ do app gán (khác chữ trong ô) thì con trỏ về cuối, như `input.value = …` trên web. */
+internal fun saolaFieldValue(field: TextFieldValue, value: String): TextFieldValue =
+    if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
+
+/**
+ * Ô nhiều dòng tự cao theo chữ tới 45% khoảng còn thấy trên bàn phím rồi cuộn bên trong, để nút gửi dưới nó không bị ép mất.
+ * Chỉ giới hạn phần tự cao lên: `height`/`min-height` của CSS vẫn giữ.
+ */
+@Composable
+private fun Modifier.saolaFieldRoom(): Modifier {
+    val window = LocalWindowInfo.current.containerSize.height
+    val bars = WindowInsets.safeDrawing
+    return layout { measurable, c ->
+        val room = ((window - bars.getTop(this) - bars.getBottom(this)) * 0.45f).toInt()
+        val p = measurable.measure(c.copy(maxHeight = room.coerceIn(c.minHeight, c.maxHeight)))
+        layout(p.width, p.height) { p.place(0, 0) }
+    }
+}
+
 /**
  * `<input @bind>` kiểu chữ. `plain` = dự án có CSS riêng (không viền/nền mặc định, kiểu do CSS quyết định);
  * không thì ô viền mặc định của Material. Enter chạy `onSubmit` (ô trong `<form @submit>`).
+ * `multiline` = `<textarea>`: chữ xuống dòng, ô cao theo nội dung (tới `max-height`), Enter thêm dòng mới.
  */
 @Composable
 fun SaolaTextField(
@@ -63,9 +111,21 @@ fun SaolaTextField(
     plain: Boolean = false,
     enabled: Boolean = true,
     textStyle: TextStyle = TextStyle.Default,
+    multiline: Boolean = false,
     onSubmit: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    var field by remember { mutableStateOf(TextFieldValue(value)) }
+    val shown = saolaFieldValue(field, value)
+    // chữ đã báo gần nhất: hai lần gõ giữa hai lượt vẽ vẫn báo đủ, đổi vùng chọn thì không
+    var reported by remember(value) { mutableStateOf(value) }
+    val change: (TextFieldValue) -> Unit = {
+        field = it
+        if (it.text != reported) {
+            reported = it.text
+            onValueChange(it.text)
+        }
+    }
     val isPassword = password || inputType == "password"
     val keyboard = when {
         isPassword -> KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
@@ -79,7 +139,7 @@ fun SaolaTextField(
     val visual = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None
     if (!plain) {
         OutlinedTextField(
-            value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
+            value = shown, onValueChange = change, enabled = enabled, singleLine = !multiline,
             placeholder = { Text(placeholder) }, textStyle = LocalTextStyle.current.merge(textStyle),
             visualTransformation = visual, keyboardOptions = keyboard, keyboardActions = actions,
             modifier = modifier.fillMaxWidth(),
@@ -87,13 +147,26 @@ fun SaolaTextField(
         return
     }
     val color = if (textStyle.color != Color.Unspecified) textStyle.color else LocalContentColor.current
+    // ô nhiều dòng cao dần trong trang cuộn: Compose không tự cuộn trang theo con trỏ lúc gõ
+    val cursor = remember { BringIntoViewRequester() }
+    var text by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var height by remember { mutableIntStateOf(0) }
+    var focused by remember { mutableStateOf(false) }
+    if (multiline) LaunchedEffect(focused, text, shown.selection, height) {
+        val at = text?.takeIf { focused } ?: return@LaunchedEffect
+        val line = at.getCursorRect(shown.selection.end.coerceAtMost(at.layoutInput.text.length))
+        // chữ dài hơn ô thì ô tự cuộn bên trong: chỉ cần thấy mép dưới của ô
+        val bottom = line.bottom.coerceAtMost(height.toFloat())
+        cursor.bringIntoView(Rect(line.left, bottom - line.height, line.right, bottom))
+    }
     BasicTextField(
-        value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
+        value = shown, onValueChange = change, enabled = enabled, singleLine = !multiline,
         textStyle = LocalTextStyle.current.merge(textStyle).copy(color = color),
         cursorBrush = SolidColor(color), visualTransformation = visual, keyboardOptions = keyboard, keyboardActions = actions,
-        modifier = modifier,
+        modifier = if (multiline) modifier.saolaFieldRoom().onFocusChanged { focused = it.isFocused } else modifier,
+        onTextLayout = { text = it },
         decorationBox = { inner ->
-            Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth().bringIntoViewRequester(cursor).onSizeChanged { height = it.height }, contentAlignment = if (multiline) androidx.compose.ui.Alignment.TopStart else androidx.compose.ui.Alignment.CenterStart) {
                 if (value.isEmpty() && placeholder.isNotEmpty()) {
                     Text(placeholder, color = if (placeholderColor != Color.Unspecified) placeholderColor else color.copy(alpha = 0.5f), style = LocalTextStyle.current.merge(textStyle).copy(color = Color.Unspecified))
                 }
@@ -101,4 +174,31 @@ fun SaolaTextField(
             }
         },
     )
+}
+
+/**
+ * `<input type="checkbox">` của dự án có CSS: ô vuông theo cỡ CSS (mặc định 18dp), như `SaolaCheckboxStyle` của SwiftUI.
+ * Công tắc Material rộng 52dp nên đè lên chữ bên cạnh; vùng chạm vẫn đủ 48dp.
+ */
+@Composable
+fun SaolaCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    val tint = (if (checked) MaterialTheme.colorScheme.primary else LocalContentColor.current).copy(alpha = if (enabled) 1f else 0.4f)
+    val mark = MaterialTheme.colorScheme.onPrimary
+    Canvas(modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange).size(18.dp)) {
+        val side = size.minDimension
+        val line = side / 12
+        val corner = CornerRadius(side / 5)
+        val at = Offset((size.width - side) / 2, (size.height - side) / 2)
+        if (checked) {
+            drawRoundRect(tint, at, Size(side, side), corner)
+            val tick = Path().apply {
+                moveTo(at.x + side * 0.25f, at.y + side * 0.52f)
+                lineTo(at.x + side * 0.43f, at.y + side * 0.7f)
+                lineTo(at.x + side * 0.76f, at.y + side * 0.32f)
+            }
+            drawPath(tick, mark, style = Stroke(line * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        } else {
+            drawRoundRect(tint, at + Offset(line / 2, line / 2), Size(side - line, side - line), corner, Stroke(line))
+        }
+    }
 }
