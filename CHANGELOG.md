@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.7 - 2026-12-27
 
 - Sửa (iOS): vừa chuyển sang ô khác rồi gõ ngay thì chữ lọt sang ô vừa rời, kể cả mật khẩu lọt sang ô email. `SaolaTextInput` nay chỉ nhận chữ của đúng ô nó bọc.
 - Swift: `saolaMaxWidth(_:)`: trần bề ngang cho phần tử ôm nội dung, như `max-width` của CSS. Mã do compiler mới sinh cần bản này.
