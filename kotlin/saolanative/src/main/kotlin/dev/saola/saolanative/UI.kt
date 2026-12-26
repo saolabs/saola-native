@@ -3,6 +3,7 @@ package dev.saola.saolanative
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,24 +66,28 @@ fun SaolaShell(title: String = "", padded: Boolean = true, background: Color? = 
         return
     }
     val base = if (padded) MaterialTheme.typography.bodyLarge else TextStyle(fontSize = 16.sp, lineHeight = TextUnit.Unspecified, letterSpacing = 0.sp)
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, LocalSaolaInShell provides true) {
+    val fixed = remember { SaolaFixedHost() }
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, LocalSaolaInShell provides true, LocalSaolaFixedHost provides fixed) {
         ProvideTextStyle(base) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .background(background ?: MaterialTheme.colorScheme.background)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    // scrollable = false: trang tự lo cuộn bên trong (Scaffold của saolaui), chiếm đúng cả màn hình
-                    .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
-            ) {
-                if (padded) {
-                    Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                        if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.headlineSmall)
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .background(background ?: MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        // scrollable = false: trang tự lo cuộn bên trong (Scaffold của saolaui), chiếm đúng cả màn hình
+                        .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
+                ) {
+                    if (padded) {
+                        Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                            if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.headlineSmall)
+                            content()
+                        }
+                    } else {
                         content()
                     }
-                } else {
-                    content()
                 }
+                fixed.Layer()
             }
         }
     }

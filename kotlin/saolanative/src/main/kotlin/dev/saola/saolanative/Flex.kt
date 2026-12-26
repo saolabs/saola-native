@@ -131,10 +131,12 @@ fun SaolaFlexRow(
             m.measure(Constraints(minWidth = if (grow[i] > 0f) wi else 0, maxWidth = wi, minHeight = 0, maxHeight = constraints.maxHeight))
         }
         val rowGapPx = rowGap.roundToPx()
-        val lineHeights = lines.map { line -> line.maxOfOrNull { placeables[it].height } ?: 0 }
+        val natural = lines.map { line -> line.maxOfOrNull { placeables[it].height } ?: 0 }
         val used = lines.maxOfOrNull { line -> line.sumOf { placeables[it].width } + gapPx * max(0, line.size - 1) } ?: 0
         val width = if (available != null && (wrap || grow.any { it > 0f })) available else used.coerceIn(constraints.minWidth, constraints.maxWidth)
-        val height = (lineHeights.sum() + rowGapPx * max(0, lines.size - 1)).coerceIn(constraints.minHeight, constraints.maxHeight)
+        val height = (natural.sum() + rowGapPx * max(0, lines.size - 1)).coerceIn(constraints.minHeight, constraints.maxHeight)
+        // một dòng thì dòng cao bằng cả hàng (`min-height`, hộp phủ màn), nên `align-items` canh theo chiều cao đó
+        val lineHeights = if (lines.size == 1) listOf(height) else natural
         layout(width, height) {
             var y = 0
             lines.forEachIndexed { li, line ->

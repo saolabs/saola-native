@@ -1,5 +1,14 @@
 # Changelog
 
+## Chưa phát hành
+
+- Kotlin: `SaolaFixed(…)` đặt nội dung lên lớp phủ của `SaolaShell` cho `position: fixed`, co theo bàn phím. Mã do compiler mới sinh cần bản này.
+- Kotlin: `SaolaTextField(multiline = true)` cho `<textarea>`: tự cao theo chữ tới 45% khoảng còn thấy rồi cuộn bên trong, trang cuộn theo con trỏ khi gõ.
+- Kotlin: `SaolaCheckbox`: ô tích theo cỡ CSS, như `SaolaCheckboxStyle` của SwiftUI.
+- Sửa (Android): app gán chữ mới cho ô đang gõ thì con trỏ về cuối thay vì kẹt ở chỗ cũ.
+- Sửa (Android): hàng flex một dòng có `min-height` căn `align-items` theo cả chiều cao hàng.
+- Swift: `saolaFixed(enabled:)`: ghim theo điều kiện.
+
 ## 0.4.6 - 2026-12-26
 
 - Sửa (iOS): `SaolaTextInput` còn để mất một chữ ở giữa khi gõ rất nhanh lúc máy bận: lượt vẽ đang dở ghi chữ cũ đè lên ô trước khi phím bị sót được gán lại. Nay gán ngay khi UIKit báo nên lượt vẽ dùng chữ mới. Lớp này dùng được ngoài view sinh từ `.sao` (saola-ui dùng chung).

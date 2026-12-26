@@ -290,8 +290,14 @@ private struct SaolaFixedAnchor<Content: View>: View {
 
 extension View {
     /// CSS `position: fixed` với `top/right/bottom/left` (px); có cả hai mép đối nhau thì giãn theo trục đó.
-    public func saolaFixed(alignment: Alignment, top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat, fillWidth: Bool, fillHeight: Bool) -> some View {
-        SaolaFixedAnchor(content: self, alignment: alignment, edges: EdgeInsets(top: top, leading: leading, bottom: bottom, trailing: trailing), fillWidth: fillWidth, fillHeight: fillHeight)
+    /// `enabled = false` (class có điều kiện) thì phần tử nằm trong luồng như thường.
+    @ViewBuilder
+    public func saolaFixed(alignment: Alignment, top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat, fillWidth: Bool, fillHeight: Bool, enabled: Bool = true) -> some View {
+        if enabled {
+            SaolaFixedAnchor(content: self, alignment: alignment, edges: EdgeInsets(top: top, leading: leading, bottom: bottom, trailing: trailing), fillWidth: fillWidth, fillHeight: fillHeight)
+        } else {
+            self
+        }
     }
 }
 
