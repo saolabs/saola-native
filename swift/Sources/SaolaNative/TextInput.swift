@@ -7,6 +7,8 @@ import UIKit
 /// iOS: phím tới giữa lúc SwiftUI đang vẽ thì vào được ô nhưng `text` không được gán, rồi chính lượt vẽ đó ghi chữ cũ đè lên ô.
 /// UIKit vẫn báo đủ: gán `text` ngay để SwiftUI vẽ lại trước khi ghi đè, và cho ô đọc `missed` tới hết lượt vẽ
 /// vì giá trị cũ từ view cha còn có thể đè lên `text`; xong lượt vẽ thì gán lại nếu đã bị đè.
+/// Thông báo của UIKit tới từ mọi ô trên màn: chỉ nhận ô nằm đúng chỗ `probe`. Không lọc bằng `@FocusState`, vì nó đổi chậm
+/// hơn con trỏ thật: chuyển sang ô mật khẩu rồi gõ ngay thì mật khẩu lọt sang ô vừa rời.
 public struct SaolaTextInput<Field: View>: View {
     /// class để ghi mà không vẽ lại.
     private final class Keys {
@@ -14,12 +16,14 @@ public struct SaolaTextInput<Field: View>: View {
         var reported: String?
         /// Chữ đang có trong ô mà `text` chưa nhận.
         var missed: String?
+        #if os(iOS)
+        lazy var probe = UIView()
+        #endif
     }
 
     private let text: Binding<String>
     private let field: (Binding<String>) -> Field
     @State private var keys = Keys()
-    @FocusState private var focused: Bool
 
     public init(_ text: Binding<String>, @ViewBuilder field: @escaping (Binding<String>) -> Field) {
         self.text = text
@@ -33,11 +37,12 @@ public struct SaolaTextInput<Field: View>: View {
     }
 
     public var body: some View {
-        let input = field(Binding(get: { keys.missed ?? text.wrappedValue }, set: { assign($0) })).focused($focused)
+        let input = field(Binding(get: { keys.missed ?? text.wrappedValue }, set: { assign($0) }))
         #if os(iOS)
-        input.onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)
+        input.background(FieldProbe(view: keys.probe)).onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)
             .merge(with: NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification))) { note in
-            guard focused, let shown = (note.object as? UITextField)?.text ?? (note.object as? UITextView)?.text else { return }
+            guard let changed = note.object as? UIView, saolaCovers(changed, keys.probe),
+                  let shown = (changed as? UITextField)?.text ?? (changed as? UITextView)?.text else { return }
             defer { keys.reported = nil }
             guard keys.reported != shown else { return }
             keys.missed = shown
@@ -53,3 +58,21 @@ public struct SaolaTextInput<Field: View>: View {
         #endif
     }
 }
+
+#if os(iOS)
+/// View trống nằm sau ô chữ, để biết ô UIKit nào là ô của mình.
+private struct FieldProbe: UIViewRepresentable {
+    let view: UIView
+    func makeUIView(context: Context) -> UIView {
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+/// Tâm của `probe` nằm trong `field` (cùng cửa sổ).
+func saolaCovers(_ field: UIView, _ probe: UIView) -> Bool {
+    guard let window = probe.window, field.window === window else { return false }
+    return field.bounds.contains(probe.convert(CGPoint(x: probe.bounds.midX, y: probe.bounds.midY), to: field))
+}
+#endif

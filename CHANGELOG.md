@@ -1,5 +1,10 @@
 # Changelog
 
+## Chưa phát hành
+
+- Sửa (iOS): vừa chuyển sang ô khác rồi gõ ngay thì chữ lọt sang ô vừa rời, kể cả mật khẩu lọt sang ô email. `SaolaTextInput` nay chỉ nhận chữ của đúng ô nó bọc.
+- Swift: `saolaMaxWidth(_:)`: trần bề ngang cho phần tử ôm nội dung, như `max-width` của CSS. Mã do compiler mới sinh cần bản này.
+
 ## 0.4.6 - 2026-12-26
 
 - Sửa (iOS): `SaolaTextInput` còn để mất một chữ ở giữa khi gõ rất nhanh lúc máy bận: lượt vẽ đang dở ghi chữ cũ đè lên ô trước khi phím bị sót được gán lại. Nay gán ngay khi UIKit báo nên lượt vẽ dùng chữ mới. Lớp này dùng được ngoài view sinh từ `.sao` (saola-ui dùng chung).

@@ -62,6 +62,32 @@ public struct SaolaWrapRow: Layout {
     }
 }
 
+/// CSS `max-width` của phần tử ôm nội dung (con của hàng flex…): chỉ là trần. `.frame(maxWidth:)` của SwiftUI thì giãn ra hết trần.
+struct SaolaMaxWidth: Layout {
+    let limit: CGFloat
+
+    private func offer(_ proposal: ProposedViewSize, _ v: LayoutSubview) -> ProposedViewSize {
+        let width = proposal.width ?? v.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height)).width
+        return ProposedViewSize(width: min(width, limit), height: proposal.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let size = subviews.first.map({ $0.sizeThatFits(offer(proposal, $0)) }) else { return .zero }
+        // con không chịu co (`white-space: nowrap`) thì tràn ra ngoài hộp như CSS, hộp vẫn dừng ở trần
+        return CGSize(width: min(size.width, limit), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first.map { $0.place(at: bounds.origin, proposal: offer(proposal, $0)) }
+    }
+}
+
+public extension View {
+    func saolaMaxWidth(_ limit: CGFloat) -> some View {
+        SaolaMaxWidth(limit: limit) { self }
+    }
+}
+
 private struct SaolaRowStartKey: LayoutValueKey { static let defaultValue = false }
 
 /// `<table>`: các ô là con phẳng, `SaolaTableRow` đánh dấu đầu hàng; cột rộng theo nội dung như web.
