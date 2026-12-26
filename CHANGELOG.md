@@ -1,5 +1,9 @@
 # Changelog
 
+## Chưa phát hành
+
+- iOS: `SaolaTextInput` bọc ô chữ của view sinh từ `.sao` để không mất phím khi gõ nhanh: SwiftUI bỏ sót phím tới giữa lúc đang vẽ, phím cuối bị sót thì mất khi rời ô.
+
 ## 0.4.4 - 2026-12-24
 
 - Sửa: đăng nhập xong, màn dùng `__auth__` có thể mất phần dành cho người dùng cho tới khi mở lại app. Route trang chỉ đọc phiên cookie nên trả "khách" cho app dùng Bearer; app còn token thì nay bỏ qua ảnh chụp khách đó — Swift, Kotlin.
