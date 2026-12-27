@@ -13,6 +13,10 @@ import SwiftUI
     /// Số lần `reset()`: ô không `@bind` thấy đổi thì bỏ chữ đã gõ.
     fileprivate private(set) var resets = 0
     @ObservationIgnored private var refs: [Ref] = []
+    #if os(iOS)
+    /// View trống phủ đúng chỗ của form: ô chat cuộn cho thấy cả nút gửi cần biết form tới đâu.
+    @ObservationIgnored @MainActor lazy var mark = UIView()
+    #endif
 
     init() {}
 
@@ -35,10 +39,20 @@ private struct SaolaFormKey: EnvironmentKey {
     static let defaultValue: SaolaForm? = nil
 }
 
+private struct SaolaEnterSubmitsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var saolaForm: SaolaForm? {
         get { self[SaolaFormKey.self] }
         set { self[SaolaFormKey.self] = newValue }
+    }
+
+    /// Đang ở trong ô chat (`data-native-enter="submit"`).
+    var saolaEnterSubmits: Bool {
+        get { self[SaolaEnterSubmitsKey.self] }
+        set { self[SaolaEnterSubmitsKey.self] = newValue }
     }
 }
 
@@ -49,7 +63,13 @@ public struct SaolaFormScope<Content: View>: View {
 
     public init(@ViewBuilder content: @escaping (SaolaForm) -> Content) { self.content = content }
 
-    public var body: some View { content(form).environment(\.saolaForm, form) }
+    public var body: some View {
+        #if os(iOS)
+        content(form).background(FieldProbe(view: form.mark)).environment(\.saolaForm, form)
+        #else
+        content(form).environment(\.saolaForm, form)
+        #endif
+    }
 }
 
 /// Một ô của form mà không vẽ gì: `<input type="hidden">`, hoặc phần dữ liệu của ô khác (`saolaFormValue`).

@@ -38,6 +38,50 @@ final class TextInputTests: XCTestCase {
         XCTAssertTrue(page.bounds.contains(CGPoint(x: 5, y: caret.maxY)), "\(page.bounds) \(caret)")
     }
 
+    /// Ô chat trong trang cuộn: ô cao tới 180 rồi tự cuộn, hàng nút gửi cao 60 nằm dưới ô.
+    private struct Chat: View {
+        @ObservedObject var form: Form
+        let onEnter: (@MainActor () -> Void)?
+        var body: some View {
+            ScrollView(.vertical) {
+                SaolaFormScope { _ in
+                    VStack(spacing: 0) {
+                        SaolaTextInput($form.email, onEnter: onEnter) { SaolaTextArea("", text: $0) }.frame(height: 180)
+                        Color.red.frame(height: 60)
+                    }
+                }
+                .padding(EdgeInsets(top: 150, leading: 0, bottom: 600, trailing: 0))
+            }
+            .frame(height: 300)
+        }
+    }
+
+    /// Cuộn theo con trỏ ở dòng cuối: ô chat phải thấy cả hàng nút gửi; ô thường chỉ cuộn đủ thấy con trỏ.
+    func testOChatGiuNutGuiKhiTinDai() async throws {
+        for submits in [true, false] {
+            let form = Form()
+            let send: @MainActor () -> Void = {}
+            form.email = (1...30).map { "dòng \($0)" }.joined(separator: "\n")
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+            window.rootViewController = UIHostingController(rootView: Chat(form: form, onEnter: submits ? send : nil))
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(300))
+            let area = try XCTUnwrap(areas(window).first)
+            area.becomeFirstResponder()
+            area.selectedTextRange = area.textRange(from: area.endOfDocument, to: area.endOfDocument)
+            area.scrollRectToVisible(area.caretRect(for: area.endOfDocument), animated: false)
+            NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: area)
+            try await Task.sleep(for: .milliseconds(300))
+            var outer = area.superview
+            while let view = outer, !(view is UIScrollView) { outer = view.superview }
+            let page = try XCTUnwrap(outer as? UIScrollView)
+            // đáy ô chữ cách đáy vùng cuộn bao nhiêu
+            let below = page.bounds.maxY - area.convert(area.bounds, to: page).maxY
+            if submits { XCTAssertGreaterThanOrEqual(below, 52, "thiếu chỗ cho hàng nút") } else { XCTAssertLessThan(below, 52) }
+        }
+    }
+
     private final class Form: ObservableObject {
         @Published var email = "a@b.c"
         @Published var password = ""

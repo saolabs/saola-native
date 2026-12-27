@@ -64,7 +64,7 @@ public struct SaolaTextInput<Field: View>: View {
     }
 
     public var body: some View {
-        if onEnter == nil { input } else { input.onKeyPress(.return, phases: [.down, .repeat], action: pressed) }
+        if onEnter == nil { input } else { input.onKeyPress(.return, phases: [.down, .repeat], action: pressed).environment(\.saolaEnterSubmits, true) }
     }
 
     @ViewBuilder private var input: some View {
@@ -114,7 +114,7 @@ final class FieldMark: UIView {
     required init?(coder: NSCoder) { nil }
 }
 
-private struct FieldProbe: UIViewRepresentable {
+struct FieldProbe: UIViewRepresentable {
     let view: UIView
     func makeUIView(context: Context) -> UIView {
         view.isUserInteractionEnabled = false
@@ -147,6 +147,8 @@ public struct SaolaTextArea: View {
     private let bordered: Bool
     #if os(iOS)
     @State private var caret = CaretFollower()
+    @Environment(\.saolaForm) private var form
+    @Environment(\.saolaEnterSubmits) private var enterSubmits
     #endif
 
     /// `bordered`: dự án không có CSS thì vẽ khung như `.roundedBorder` của `TextField`.
@@ -167,7 +169,7 @@ public struct SaolaTextArea: View {
 
     public var body: some View {
         #if os(iOS)
-        area.background(FieldProbe(view: caret.probe)).onReceive(caret.moves) { caret.follow($0) }
+        area.background(FieldProbe(view: caret.probe)).onReceive(caret.moves) { caret.follow($0, form: enterSubmits ? form?.mark : nil) }
         #else
         area
         #endif
@@ -196,27 +198,35 @@ public struct SaolaTextArea: View {
         .merge(with: NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification))
         .merge(with: NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification))
 
-    func follow(_ note: Notification) {
+    /// `form`: form của ô chat.
+    func follow(_ note: Notification, form: UIView?) {
         if let changed = note.object as? UITextView { area = saolaCovers(changed, probe) ? changed : nil }
         // chờ SwiftUI vẽ xong chiều cao mới của ô
         DispatchQueue.main.async { [weak self] in
             guard let area = self?.area, area.isFirstResponder else { return }
             area.window?.layoutIfNeeded()
-            area.saolaRevealCaret()
+            area.saolaRevealCaret(form: form)
         }
     }
 }
 
 extension UITextView {
-    /// Cuộn các vùng cuộn bên ngoài vừa đủ để thấy dòng có con trỏ.
-    func saolaRevealCaret() {
+    /// Cuộn các vùng cuộn bên ngoài vừa đủ để thấy dòng có con trỏ. Có `form` (ô chat) thì thấy cả đáy form, nơi có nút gửi;
+    /// không đủ chỗ cho cả hai thì con trỏ thắng.
+    func saolaRevealCaret(form: UIView? = nil) {
         guard let end = selectedTextRange?.end else { return }
         // chữ dài hơn ô thì ô tự cuộn bên trong: phần cần thấy không vượt ra ngoài ô
         let line = caretRect(for: end).insetBy(dx: 0, dy: -8).intersection(bounds)
         guard !line.isNull else { return }
         var outer = superview
         while let view = outer {
-            if let scroll = view as? UIScrollView { scroll.scrollRectToVisible(convert(line, to: scroll), animated: false) }
+            if let scroll = view as? UIScrollView {
+                if let form, form.isDescendant(of: scroll) {
+                    let end = CGRect(x: 0, y: form.bounds.maxY - 1, width: 1, height: 1)
+                    scroll.scrollRectToVisible(form.convert(end, to: scroll), animated: false)
+                }
+                scroll.scrollRectToVisible(convert(line, to: scroll), animated: false)
+            }
             outer = view.superview
         }
     }
