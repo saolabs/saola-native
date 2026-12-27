@@ -12,6 +12,8 @@
 - Swift: `saolaFitHeight()`: `max-height` theo `vh`/`dvh`: cao theo nội dung nhưng không quá khoảng còn thấy. Mã do compiler mới sinh cần bản này.
 - Swift: `SaolaTextInput(…, onEnter:)`; Kotlin: `SaolaTextField(multiline = true, onSubmit = …)`: ô chat `data-native-enter="submit"`: Enter của bàn phím rời gửi, Shift+Enter xuống dòng, Return của bàn phím màn hình vẫn xuống dòng.
 - Sửa (Android): Shift+Enter của bàn phím rời không xuống dòng trong ô nhiều dòng.
+- Sửa (iOS): `<textarea>` cao dần trong trang hay hộp thoại cuộn được thì con trỏ trôi khỏi màn. Vùng cuộn bên ngoài nay chạy theo dòng đang gõ như trình duyệt.
+- Sửa (iOS): chữ gõ vào ô cao trong hộp thoại lọt sang ô chữ của trang nằm phía sau nó (có từ 0.4.7).
 
 ## 0.4.7 - 2026-12-27
 

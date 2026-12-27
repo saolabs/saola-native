@@ -17,6 +17,27 @@ final class TextInputTests: XCTestCase {
         XCTAssertNil(saolaWithoutEnter("", "dòng 1\ndòng 2"))
     }
 
+    /// Ô cao hơn vùng cuộn: cuộn vừa đủ để thấy dòng có con trỏ; con trỏ đang thấy thì không nhúc nhích.
+    func testVungCuonChayTheoConTro() {
+        let page = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        let area = UITextView(frame: CGRect(x: 0, y: 100, width: 300, height: 900))
+        area.font = .systemFont(ofSize: 16)
+        area.text = (1...30).map { "dòng \($0)" }.joined(separator: "\n")
+        page.contentSize = CGSize(width: 300, height: 1100)
+        page.addSubview(area)
+        page.layoutIfNeeded()
+
+        area.selectedTextRange = area.textRange(from: area.beginningOfDocument, to: area.beginningOfDocument)
+        area.saolaRevealCaret()
+        XCTAssertEqual(page.contentOffset.y, 0, accuracy: 1)
+
+        area.selectedTextRange = area.textRange(from: area.endOfDocument, to: area.endOfDocument)
+        area.saolaRevealCaret()
+        let caret = area.convert(area.caretRect(for: area.endOfDocument), to: page)
+        XCTAssertGreaterThan(page.contentOffset.y, 300)
+        XCTAssertTrue(page.bounds.contains(CGPoint(x: 5, y: caret.maxY)), "\(page.bounds) \(caret)")
+    }
+
     private final class Form: ObservableObject {
         @Published var email = "a@b.c"
         @Published var password = ""
@@ -30,6 +51,47 @@ final class TextInputTests: XCTestCase {
                 SaolaTextInput($form.password) { SecureField("", text: $0) }
             }
         }
+    }
+
+    /// Hộp thoại có `<textarea>` cao trùm lên ô chat của trang phía sau.
+    private struct Dialog: View {
+        @ObservedObject var form: Form
+        var body: some View {
+            ZStack(alignment: .top) {
+                SaolaTextInput($form.email) { SaolaTextArea("", text: $0) }.frame(width: 300).padding(.top, 60)
+                SaolaTextInput($form.password) { SaolaTextArea("", text: $0) }.frame(width: 300)
+            }
+        }
+    }
+
+    private func areas(_ v: UIView) -> [UITextView] {
+        (v as? UITextView).map { [$0] } ?? v.subviews.flatMap(areas)
+    }
+
+    /// Chữ gõ trong hộp thoại không lọt sang ô nằm phía sau nó.
+    func testChuTrongHopThoaiKhongLotRaSau() async throws {
+        let form = Form()
+        form.email = "chat"
+        form.password = (1...14).map { "dòng \($0)" }.joined(separator: "\n")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = UIHostingController(rootView: Dialog(form: form))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        let all = areas(window)
+        let back = try XCTUnwrap(all.first { $0.text == "chat" })
+        let front = try XCTUnwrap(all.first { $0.text != "chat" })
+        XCTAssertTrue(front.convert(front.bounds, to: window).contains(back.convert(back.bounds, to: window)), "ô trước phải trùm ô sau")
+
+        front.text += " hết"
+        NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: front)
+        XCTAssertEqual(form.email, "chat")
+        XCTAssertTrue(form.password.hasSuffix("dòng 14 hết"))
+
+        back.text = "chat mới"
+        NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: back)
+        XCTAssertEqual(form.email, "chat mới")
+        XCTAssertTrue(form.password.hasSuffix("dòng 14 hết"))
     }
 
     private func fields(_ v: UIView) -> [UITextField] {

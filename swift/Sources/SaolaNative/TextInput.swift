@@ -21,7 +21,7 @@ public struct SaolaTextInput<Field: View>: View {
         /// Lúc bấm Enter ở bàn phím rời mà ký tự xuống dòng của nó chưa vào ô.
         var enter: Date?
         #if os(iOS)
-        lazy var probe = UIView()
+        lazy var probe = FieldMark()
         #endif
     }
 
@@ -103,6 +103,17 @@ func saolaWithoutEnter(_ old: String, _ new: String) -> String? {
 
 #if os(iOS)
 /// View trống nằm sau ô chữ, để biết ô UIKit nào là ô của mình.
+final class FieldMark: UIView {
+    static let all = NSHashTable<FieldMark>.weakObjects()
+
+    init() {
+        super.init(frame: .zero)
+        Self.all.add(self)
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
 private struct FieldProbe: UIViewRepresentable {
     let view: UIView
     func makeUIView(context: Context) -> UIView {
@@ -112,10 +123,19 @@ private struct FieldProbe: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) {}
 }
 
-/// Tâm của `probe` nằm trong `field` (cùng cửa sổ).
-func saolaCovers(_ field: UIView, _ probe: UIView) -> Bool {
-    guard let window = probe.window, field.window === window else { return false }
-    return field.bounds.contains(probe.convert(CGPoint(x: probe.bounds.midX, y: probe.bounds.midY), to: field))
+/// `field` là ô của `probe`: tâm `probe` nằm trong ô, và không có ô nào khác hợp hơn. Ô cao trong hộp thoại trùm lên cả ô của trang
+/// phía sau, nên chỉ xét "nằm trong" thì chữ gõ ở hộp thoại lọt sang ô đó.
+@MainActor func saolaCovers(_ field: UIView, _ probe: UIView) -> Bool {
+    guard let mine = saolaDistance(field, probe) else { return false }
+    // ô và lớp cuộn theo con trỏ của cùng một ô có `probe` gần trùng nhau: hơn kém dưới 1 điểm là cùng ô
+    return !FieldMark.all.allObjects.contains { other in saolaDistance(field, other).map { $0 < mine - 1 } ?? false }
+}
+
+/// Khoảng cách từ tâm `probe` tới tâm `field`; `nil` nếu khác cửa sổ hoặc tâm `probe` nằm ngoài ô.
+@MainActor private func saolaDistance(_ field: UIView, _ probe: UIView) -> CGFloat? {
+    guard let window = probe.window, field.window === window else { return nil }
+    let center = probe.convert(CGPoint(x: probe.bounds.midX, y: probe.bounds.midY), to: field)
+    return field.bounds.contains(center) ? hypot(center.x - field.bounds.midX, center.y - field.bounds.midY) : nil
 }
 #endif
 
@@ -125,6 +145,9 @@ public struct SaolaTextArea: View {
     private let text: Binding<String>
     private let hint: Text
     private let bordered: Bool
+    #if os(iOS)
+    @State private var caret = CaretFollower()
+    #endif
 
     /// `bordered`: dự án không có CSS thì vẽ khung như `.roundedBorder` của `TextField`.
     public init(_ label: String, text: Binding<String>, prompt: Text? = nil, bordered: Bool = false) {
@@ -143,6 +166,14 @@ public struct SaolaTextArea: View {
     #endif
 
     public var body: some View {
+        #if os(iOS)
+        area.background(FieldProbe(view: caret.probe)).onReceive(caret.moves) { caret.follow($0) }
+        #else
+        area
+        #endif
+    }
+
+    private var area: some View {
         SaolaFitHeight {
             // luôn chiếm chỗ: ô trống vẫn cao một dòng
             hint.foregroundStyle(Self.hintColor).lineLimit(1).opacity(text.wrappedValue.isEmpty ? 1 : 0).accessibilityHidden(true)
@@ -155,3 +186,39 @@ public struct SaolaTextArea: View {
         .overlay { if bordered { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) } }
     }
 }
+
+#if os(iOS)
+/// `TextEditor` chỉ tự cuộn chữ bên trong nó: ô cao dần trong trang hay hộp thoại cuộn được thì con trỏ trôi khỏi màn. Trình duyệt cuộn theo.
+@MainActor private final class CaretFollower {
+    let probe = FieldMark()
+    private weak var area: UITextView?
+    let moves = NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification)
+        .merge(with: NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification))
+        .merge(with: NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification))
+
+    func follow(_ note: Notification) {
+        if let changed = note.object as? UITextView { area = saolaCovers(changed, probe) ? changed : nil }
+        // chờ SwiftUI vẽ xong chiều cao mới của ô
+        DispatchQueue.main.async { [weak self] in
+            guard let area = self?.area, area.isFirstResponder else { return }
+            area.window?.layoutIfNeeded()
+            area.saolaRevealCaret()
+        }
+    }
+}
+
+extension UITextView {
+    /// Cuộn các vùng cuộn bên ngoài vừa đủ để thấy dòng có con trỏ.
+    func saolaRevealCaret() {
+        guard let end = selectedTextRange?.end else { return }
+        // chữ dài hơn ô thì ô tự cuộn bên trong: phần cần thấy không vượt ra ngoài ô
+        let line = caretRect(for: end).insetBy(dx: 0, dy: -8).intersection(bounds)
+        guard !line.isNull else { return }
+        var outer = superview
+        while let view = outer {
+            if let scroll = view as? UIScrollView { scroll.scrollRectToVisible(convert(line, to: scroll), animated: false) }
+            outer = view.superview
+        }
+    }
+}
+#endif
