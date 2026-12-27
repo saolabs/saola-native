@@ -9,6 +9,22 @@ final class JSFormData: JSObject {
     override init(proto: JSObject? = nil) { super.init(proto: proto ?? JS2.objectProto) }
 }
 
+/// `<form>` trong `event` của `@submit`: `new FormData(form)` đọc giá trị các ô, `form.reset()` bỏ chữ đã gõ.
+final class JSForm: JSObject {
+    nonisolated(unsafe) static let methods: JSObject = {
+        let p = JSObject(proto: JS2.objectProto)
+        JS2.def(p, "reset") { t, _ in
+            guard case .obj(let f as JSForm) = t else { throw JS2.typeError("not a form") }
+            f.form.reset()
+            return .undefined
+        }
+        JS2.def(p, "closest") { t, a in try JS2.str(JS2.arg(a, 0)) == "form" ? t : .null }
+        return p
+    }()
+    let form: SaolaForm
+    init(_ form: SaolaForm) { self.form = form; super.init(proto: Self.methods) }
+}
+
 final class JSParams: JSObject {
     var entries: [(String, String)] = []
     override var className: String { "URLSearchParams" }
@@ -84,7 +100,11 @@ extension JS2 {
 
     static func bootFetch() {
         let fdProto = JSObject(proto: objectProto)
-        _ = makeCtor("FormData", proto: fdProto, alloc: { JSFormData(proto: $0) }) { t, _ in t }
+        _ = makeCtor("HTMLFormElement", proto: JSForm.methods) { _, _ in throw typeError("Illegal constructor") }
+        _ = makeCtor("FormData", proto: fdProto, alloc: { JSFormData(proto: $0) }) { t, a in
+            if case .obj(let data as JSFormData) = t, case .obj(let f as JSForm) = arg(a, 0) { data.entries = f.form.entries.map { ($0.0, .str($0.1)) } }
+            return t
+        }
         func fd(_ t: JSVal) throws -> JSFormData { if case .obj(let f as JSFormData) = t { return f }; throw typeError("not FormData") }
         def(fdProto, "append") { t, a in try fd(t).entries.append((try str(arg(a, 0)), arg(a, 1))); return .undefined }
         def(fdProto, "set") { t, a in

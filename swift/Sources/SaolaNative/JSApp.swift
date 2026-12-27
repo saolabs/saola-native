@@ -251,6 +251,16 @@ public enum JSBridge {
         return .object(e)
     }
 
+    /// `event` của `<form @submit>`: `target`/`currentTarget` là form, nên `new FormData(event.currentTarget)` có đủ các ô.
+    public static func event(form: SaolaForm) -> SaolaValue {
+        guard case .object(var e) = event() else { return .null }
+        let target = JS2.saola(.obj(JSForm(form)))
+        e["target"] = target
+        e["currentTarget"] = target
+        e["type"] = .string("submit")
+        return .object(e)
+    }
+
     /// `obj.method(args)` trong view với `obj` là đối tượng JS (script/module TS) hoặc giá trị từ view: chạy trong runtime JS, giữ nguyên `this`.
     /// Hàm async chạy nền (như `@click(client.save())` của web, không chờ); lỗi ghi log, trả `null`.
     public static func callMethod(_ recv: JSVal, _ name: String, _ args: [SaolaValue]) -> SaolaValue {

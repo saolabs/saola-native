@@ -1,5 +1,13 @@
 # Changelog
 
+## Chưa phát hành
+
+- `SaolaField`: ô chữ không `@bind` tự giữ chữ người dùng gõ, như ô của trình duyệt; giá trị trong view đổi thì theo giá trị mới. Mã do
+  compiler mới sinh cần bản này.
+- `SaolaFormScope`, `SaolaFormValue`: `event.currentTarget` của `<form @submit(f(event))>` nay là form thật trên native: `new FormData(form)` đọc
+  đủ các ô có `name` (đọc lúc gửi, nên bấm Return vẫn lấy đúng chữ bàn phím vừa chốt), `form.reset()`, `closest('form')`, `instanceof HTMLFormElement`.
+- Sửa: `Object.fromEntries(new FormData(…))` và `for…of` trên `FormData` báo "object is not iterable".
+
 ## 0.4.7 - 2026-12-27
 
 - Sửa (iOS): vừa chuyển sang ô khác rồi gõ ngay thì chữ lọt sang ô vừa rời, kể cả mật khẩu lọt sang ô email. `SaolaTextInput` nay chỉ nhận chữ của đúng ô nó bọc.

@@ -209,6 +209,12 @@ object JSBridge {
         )
     }
 
+    /** `event` của `<form @submit>`: `target`/`currentTarget` là form, nên `new FormData(event.currentTarget)` có đủ các ô. */
+    fun event(form: SaolaForm): SaolaValue {
+        val target = JS2.saola(JSVal.obj(JSForm(form)))
+        return SaolaValue.Obj((event() as SaolaValue.Obj).v + mapOf("target" to target, "currentTarget" to target, "type" to SaolaValue.Str("submit")))
+    }
+
     /** `obj.method(args)` với `obj` là đối tượng JS hoặc giá trị từ view: chạy trong runtime JS, giữ nguyên `this`. */
     fun callMethod(recv: JSVal, name: String, args: List<SaolaValue>): SaolaValue = try {
         JS2.saola(JS2.callMethod(recv, name, args.map { JS2.from(it) }))

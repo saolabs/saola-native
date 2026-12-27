@@ -561,6 +561,7 @@ public enum JS2 {
             if let a = o as? JSArray { return a.items }
             if let s = o as? JSSet { return s.items }
             if let m = o as? JSMap { return zip(m.keys, m.vals).map { arr([$0, $1]) } }
+            if let f = o as? JSFormData { return f.entries.map { arr([.str($0.0), $0.1]) } }
             if case .obj(let f as JSFunction)? = lookup(o, "@@iterator") {
                 // iterator thủ công: { next() → {done, value} }
                 let it = try f.call(v, [])

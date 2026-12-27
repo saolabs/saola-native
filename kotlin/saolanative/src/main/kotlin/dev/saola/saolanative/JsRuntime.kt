@@ -562,6 +562,7 @@ object JS2 {
         if (o is JSArray) return o.items.toList()
         if (o is JSSet) return o.items.toList()
         if (o is JSMap) return o.keys.indices.map { arr(listOf(o.keys[it], o.vals[it])) }
+        if (o is JSFormData) return o.entries.map { arr(listOf(JSVal.str(it.first), it.second)) }
         val f = (lookup(o, "@@iterator") as? JSVal.Obj)?.o as? JSFunction ?: throw typeError("object is not iterable")
         val it = f.call(v, emptyList())
         val out = ArrayList<JSVal>()

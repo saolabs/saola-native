@@ -10,9 +10,21 @@ import kotlinx.coroutines.launch
 // Đi qua cùng tầng mạng/Bearer của SaolaHttp: web dùng cookie + CSRF, native dùng Bearer (AGENTS.md), nên
 // `credentials` bị bỏ qua và token tự gắn khi URL thuộc apiURL. `signal` và `keepalive` bị bỏ qua như trên iOS.
 
-private class JSFormData(proto: JSObject?) : JSObject(proto) {
+internal class JSFormData(proto: JSObject?) : JSObject(proto) {
     val entries = ArrayList<Pair<String, JSVal>>()
     override val className: String get() = "FormData"
+}
+
+/** `<form>` trong `event` của `@submit`: `new FormData(form)` đọc giá trị các ô, `form.reset()` bỏ chữ đã gõ. */
+internal class JSForm(val form: SaolaForm) : JSObject(proto) {
+    companion object {
+        val proto by lazy {
+            JSObject(JS2.objectProto).also { p ->
+                def(p, "reset") { t, _ -> (t.objectOrNull() as? JSForm ?: throw JS2.typeError("not a form")).form.reset(); JSVal.Undefined }
+                def(p, "closest") { t, a -> if (JS2.str(JS2.arg(a, 0)) == "form") t else JSVal.Null }
+            }
+        }
+    }
 }
 
 private class JSParams(proto: JSObject?) : JSObject(proto) {
@@ -127,7 +139,11 @@ internal fun bootFetch() {
     fun pairs(list: List<Pair<String, JSVal>>) = JS2.arr(list.map { JS2.arr(listOf(JSVal.str(it.first), it.second)) })
 
     val fd = JSObject(JS2.objectProto)
-    ctor("FormData", fd, alloc = { JSFormData(it) }) { t, _ -> t }
+    ctor("HTMLFormElement", JSForm.proto) { _, _ -> throw JS2.typeError("Illegal constructor") }
+    ctor("FormData", fd, alloc = { JSFormData(it) }) { t, a ->
+        (JS2.arg(a, 0).objectOrNull() as? JSForm)?.let { f -> form(t).entries += f.form.entries.map { it.first to JSVal.str(it.second) } }
+        t
+    }
     def(fd, "append") { t, a -> form(t).entries.add(text(a, 0) to JS2.arg(a, 1)); JSVal.Undefined }
     def(fd, "set") { t, a ->
         val f = form(t)
