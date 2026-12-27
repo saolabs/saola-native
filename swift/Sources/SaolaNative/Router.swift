@@ -98,11 +98,13 @@ public final class SaolaRouter: ObservableObject {
     }
 
     nonisolated public static func go(_ name: String, _ params: SaolaValue = .null) {
+        if openFile(name, params) { return }
         let route = resolveRoute(name, params: params, allowPathMatch: false)
         runOnMain { shared.push(route) }
     }
 
     nonisolated public static func navigate(_ target: String, _ params: SaolaValue = .null) {
+        if openFile(target, params) { return }
         let route = resolveRoute(target, params: params, allowPathMatch: true)
         runOnMain { shared.push(route) }
     }
@@ -125,7 +127,7 @@ public final class SaolaRouter: ObservableObject {
     nonisolated public static func open(_ link: String) {
         let t = link.trimmingCharacters(in: .whitespaces)
         if t.isEmpty || t == "#" { return }
-        if handleInApp(t) { return }
+        if openFile(t) || handleInApp(t) { return }
         if let scheme = URL(string: t)?.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) {
             Task { _ = await SaolaNative.openUrl(t) }
         } else if t.hasPrefix("/") {
@@ -139,8 +141,16 @@ public final class SaolaRouter: ObservableObject {
     }
 
     nonisolated public static func replace(_ target: String, _ params: SaolaValue = .null) {
+        if openFile(target, params) { return }
         let route = resolveRoute(target, params: params, allowPathMatch: true)
         runOnMain { shared.replaceCurrent(route) }
+    }
+
+    /// Liên kết tới route `api` (tải tệp, xuất dữ liệu): app không có màn cho nó, trình duyệt ngoài app thì không có phiên đăng nhập.
+    nonisolated private static func openFile(_ target: String, _ params: SaolaValue = .null) -> Bool {
+        guard let url = SaolaRoutes.apiLink(target, params) else { return false }
+        Task { await SaolaNative.openFile(url) }
+        return true
     }
 
     /// Như trình duyệt tải lại trang: màn đang xem thành màn gốc, ngăn xếp phía sau bỏ đi (dữ liệu cũ theo ngôn ngữ cũ).

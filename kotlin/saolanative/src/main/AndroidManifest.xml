@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- cho app xem tài liệu, xem ảnh… đọc tệp vừa tải (SaolaNative.openFile), chỉ tệp đó và chỉ lúc mở -->
+        <provider
+            android:name="dev.saola.saolanative.SaolaFileProvider"
+            android:authorities="${applicationId}.saola-files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/saola_files" />
+        </provider>
+    </application>
+</manifest>

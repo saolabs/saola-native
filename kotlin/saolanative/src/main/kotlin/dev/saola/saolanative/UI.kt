@@ -149,6 +149,7 @@ object SaolaRouter {
     }
 
     fun go(name: String, params: SaolaValue = SaolaValue.Null) {
+        if (openFile(name, params)) return
         val route = resolveRoute(name, params, allowPathMatch = false)
         val prev = currentRoute ?: initialRoute
         for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
@@ -158,6 +159,7 @@ object SaolaRouter {
     }
 
     fun navigate(target: String, params: SaolaValue = SaolaValue.Null) {
+        if (openFile(target, params)) return
         val route = resolveRoute(target, params, allowPathMatch = true)
         val prev = currentRoute ?: initialRoute
         for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
@@ -167,6 +169,7 @@ object SaolaRouter {
     }
 
     fun replace(target: String, params: SaolaValue = SaolaValue.Null) {
+        if (openFile(target, params)) return
         val route = resolveRoute(target, params, allowPathMatch = true)
         val prev = currentRoute ?: initialRoute
         for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
@@ -181,7 +184,7 @@ object SaolaRouter {
      */
     fun open(link: String) {
         val t = link.trim()
-        if (t.isEmpty() || t == "#") return
+        if (t.isEmpty() || t == "#" || openFile(t)) return
         if (SaolaRoutes.isOwnSite(t) || t.startsWith("/")) {
             SaolaRoutes.match(t)?.let { route ->
                 val prev = currentRoute ?: initialRoute
@@ -203,6 +206,12 @@ object SaolaRouter {
         } else {
             navigate(t)
         }
+    }
+
+    /** Liên kết tới route `api` (tải tệp, xuất dữ liệu): app không có màn cho nó, trình duyệt ngoài app thì không có phiên đăng nhập. */
+    private fun openFile(target: String, params: SaolaValue = SaolaValue.Null): Boolean {
+        SaolaNative.openFile(SaolaRoutes.apiLink(target, params) ?: return false)
+        return true
     }
 
     /** Như trình duyệt tải lại trang: màn đang xem thành màn gốc, ngăn xếp phía sau bỏ đi (dữ liệu theo ngôn ngữ cũ). */

@@ -76,21 +76,33 @@ object SaolaRoutes {
         !a.host.isNullOrEmpty() && a.scheme.equals(b.scheme, true) && a.host.equals(b.host, true) && a.port == b.port
     }.getOrDefault(false)
 
-    fun match(rawTarget: String): SaolaRoute? {
+    fun match(rawTarget: String): SaolaRoute? = best(rawTarget, api = false)?.second
+
+    /** Địa chỉ đầy đủ khi `target` (tên route, đường dẫn hoặc URL của site) là route `api`: route đó trả về tệp hay dữ liệu, không có màn để mở. */
+    internal fun apiLink(target: String, params: SaolaValue = SaolaValue.Null): String? {
+        val key = name(target)
+        synchronized(lock) { table[key] }?.let { return if (it.first == "api") href(key, params) else null }
+        if (!target.startsWith("/") && !isOwnSite(target)) return null
+        val api = best(target, api = true) ?: return null
+        if (api.first <= (best(target, api = false)?.first ?: -1)) return null
+        return if (target.startsWith("/")) apiURL + target else target
+    }
+
+    private fun best(rawTarget: String, api: Boolean): Pair<Int, SaolaRoute>? {
         val (rawPath, query, fragment) = parseLocation(rawTarget)
         val normPath = normalizePath(rawPath)
         val snapshot = synchronized(lock) { order.mapNotNull { n -> table[n]?.let { Triple(n, it.first, it.second) } } }
         var bestScore = Int.MIN_VALUE
         var bestRoute: SaolaRoute? = null
         for ((name, context, pattern) in snapshot) {
-            if (context == "api") continue
+            if ((context == "api") != api) continue
             val m = matchPattern(pattern, normPath) ?: continue
             if (bestRoute == null || m.first > bestScore) {
                 bestScore = m.first
                 bestRoute = SaolaRoute(name, params = m.second, query = query, path = normPath, fragment = fragment)
             }
         }
-        return bestRoute
+        return bestRoute?.let { bestScore to it }
     }
 
     private fun encodeSegment(s: String): String =
@@ -337,6 +349,37 @@ object SaolaHttp {
         return url
     }
 
+    private fun parse(text: String): SaolaValue =
+        if (text.isEmpty()) SaolaValue.Null else (runCatching { SaolaValue.parse(text) }.getOrNull() ?: SaolaValue.Null)
+
+    private fun failure(status: Int, body: SaolaValue): SaolaHttpFailure {
+        val said = (body["message"] as? SaolaValue.Str)?.v?.let(JS::trim)?.takeIf { it.isNotEmpty() }
+        return SaolaHttpFailure(status, said ?: "HTTP $status", body)
+    }
+
+    /** GET một tệp vào chỗ `target` chọn theo header phản hồi. Token hết hạn thì làm mới rồi thử lại một lần, như `request`. */
+    internal suspend fun fetchFile(url: String, target: (HttpURLConnection) -> java.io.File): java.io.File =
+        try {
+            getFile(url, target)
+        } catch (e: SaolaHttpFailure) {
+            if (e.status != 401 || !isApi(url) || SaolaAuth.store.load()?.refresh == null || !SaolaAuth.refresh()) throw e
+            getFile(url, target)
+        }
+
+    private suspend fun getFile(url: String, target: (HttpURLConnection) -> java.io.File): java.io.File = withContext(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            if (isApi(url)) SaolaAuth.store.load()?.let { c.setRequestProperty("Authorization", "Bearer ${it.access}") }
+            c.connectTimeout = 10_000
+            c.readTimeout = 120_000
+            val status = c.responseCode
+            if (status !in 200..299) throw failure(status, parse(c.errorStream?.bufferedReader()?.use { it.readText() } ?: ""))
+            target(c).also { file -> c.inputStream.use { i -> file.outputStream().use { o -> i.copyTo(o) } } }
+        } finally {
+            c.disconnect()
+        }
+    }
+
     internal suspend fun send(
         method: String,
         url: String,
@@ -375,11 +418,8 @@ object SaolaHttp {
             headers["Content-Type"] = raw.second
             transport.upload(upper, finalUrl, headers, raw.first)
         }
-        val parsed = if (text.isEmpty()) SaolaValue.Null else (runCatching { SaolaValue.parse(text) }.getOrNull() ?: SaolaValue.Null)
-        if (status !in 200..299) {
-            val srvMsg = (parsed["message"] as? SaolaValue.Str)?.v?.let(JS::trim)?.takeIf { it.isNotEmpty() }
-            throw SaolaHttpFailure(status, srvMsg ?: "HTTP $status", parsed)
-        }
+        val parsed = parse(text)
+        if (status !in 200..299) throw failure(status, parsed)
         // Route trang chỉ đọc phiên cookie nên trả "khách" cho app dùng Bearer: còn token thì ảnh chụp khách không phải là đăng xuất
         // (token hết hiệu lực được báo bằng 401 hoặc `restore()`).
         if (bearer && isApi(finalUrl) && SaolaAuth.revision == authRevision && SaolaAuth.isValidSnapshot(parsed["auth"]) &&
@@ -454,26 +494,8 @@ class SaolaHttpService {
 
     /** Tải tệp về kho tệp của app dưới tên `name` (Bearer cho URL thuộc `apiURL`); dùng được với `playAudio`. */
     suspend fun download(url: String, name: String): SaolaValue {
-        val full = resolveUrl(url)
         val target = SaolaNative.stored(name)
-        withContext(Dispatchers.IO) {
-            for (attempt in 0..1) {
-                val c = java.net.URL(full).openConnection() as java.net.HttpURLConnection
-                try {
-                    if (SaolaHttp.isApi(full)) SaolaAuth.store.load()?.let { c.setRequestProperty("Authorization", "Bearer ${it.access}") }
-                    c.connectTimeout = 10_000
-                    c.readTimeout = 120_000
-                    if (c.responseCode in 200..299) {
-                        c.inputStream.use { i -> target.outputStream().use { o -> i.copyTo(o) } }
-                        return@withContext
-                    }
-                    if (c.responseCode == 401 && attempt == 0 && SaolaHttp.isApi(full) && SaolaAuth.store.load()?.refresh != null && SaolaAuth.refresh()) continue
-                    throw SaolaHttpFailure(c.responseCode)
-                } finally {
-                    c.disconnect()
-                }
-            }
-        }
+        SaolaHttp.fetchFile(resolveUrl(url)) { target }
         return SaolaValue.Obj(mapOf("data" to SaolaValue.Obj(mapOf("name" to SaolaValue.Str(name)))))
     }
 

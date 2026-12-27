@@ -160,6 +160,24 @@ public final class SaolaLive: @unchecked Sendable {
 extension SaolaHttp {
     /// Tải một tệp (nhạc, ảnh…) về kho tệp của app dưới tên `name`; URL thuộc `apiURL` được gắn Bearer như `request`.
     static func download(_ url: String, _ name: String) async throws -> SaolaValue {
+        let temp = try await fetchFile(url).file
+        let target = try SaolaNative.file(name)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: temp, to: target)
+        return .object(["name": .string(name)])
+    }
+
+    /// GET một tệp vào chỗ tạm. Token hết hạn thì làm mới rồi thử lại một lần, như `request`.
+    static func fetchFile(_ url: String) async throws -> (file: URL, response: URLResponse) {
+        do {
+            return try await getFile(url)
+        } catch let failure as Failure where failure.status == 401 && isAPI(url) && SaolaAuth.store.load()?.refresh != nil {
+            guard await SaolaAuth.refresh() else { throw failure }
+            return try await getFile(url)
+        }
+    }
+
+    private static func getFile(_ url: String) async throws -> (file: URL, response: URLResponse) {
         guard let u = URL(string: url) else { throw URLError(.badURL) }
         var req = URLRequest(url: u, timeoutInterval: 120)
         if isAPI(url), let tokens = SaolaAuth.store.load() {
@@ -168,12 +186,9 @@ extension SaolaHttp {
         let (temp, response) = try await session.download(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            if status == 401, isAPI(url), SaolaAuth.store.load()?.refresh != nil { _ = await SaolaAuth.refresh() }
-            throw Failure(status: status)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            throw Failure(status: status, body: (try? SaolaValue(json: Data(contentsOf: temp))) ?? .null)
         }
-        let target = try SaolaNative.file(name)
-        try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: temp, to: target)
-        return .object(["name": .string(name)])
+        return (temp, response)
     }
 }

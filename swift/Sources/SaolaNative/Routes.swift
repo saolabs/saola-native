@@ -75,7 +75,18 @@ public enum SaolaRoutes {
     }
 
     /// Khớp đường dẫn hoặc URL (`/users/42?tab=posts#bio`) về `SaolaRoute` dựa trên bảng route đã đăng ký.
-    public static func match(_ rawTarget: String) -> SaolaRoute? {
+    public static func match(_ rawTarget: String) -> SaolaRoute? { best(rawTarget, api: false)?.route }
+
+    /// Địa chỉ đầy đủ khi `target` (tên route, đường dẫn hoặc URL của site) là route `api`: route đó trả về tệp hay dữ liệu, không có màn để mở.
+    static func apiLink(_ target: String, _ params: SaolaValue = .null) -> String? {
+        let key = name(target)
+        if let route = lock.withLock({ table[key] }) { return route.context == "api" ? href(key, params) : nil }
+        guard target.hasPrefix("/") || isOwnSite(target), let api = best(target, api: true),
+              api.score > (best(target, api: false)?.score ?? -1) else { return nil }
+        return target.hasPrefix("/") ? apiURL + target : target
+    }
+
+    private static func best(_ rawTarget: String, api: Bool) -> (score: Int, route: SaolaRoute)? {
         let parsed = parseLocation(rawTarget)
         let normPath = normalizePath(parsed.path)
         let snapshot: [(name: String, context: String, path: String)] = lock.withLock {
@@ -83,13 +94,13 @@ public enum SaolaRoutes {
         }
         var best: (score: Int, route: SaolaRoute)?
         for entry in snapshot {
-            if entry.context == "api" { continue }
+            if (entry.context == "api") != api { continue }
             guard let (score, params) = matchPattern(entry.path, against: normPath) else { continue }
             if best == nil || score > best!.score {
                 best = (score, SaolaRoute(entry.name, params: params, query: parsed.query, path: normPath, fragment: parsed.fragment))
             }
         }
-        return best?.route
+        return best
     }
 
     private static func encodeSegment(_ s: String) -> String {
