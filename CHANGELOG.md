@@ -10,6 +10,8 @@
 - Sửa (iOS): bàn phím che nửa dưới hộp thoại `position: fixed`. Phần tử fixed cao kín màn nay co lại trên bàn phím như Android; thanh neo một mép vẫn để bàn phím phủ lên.
 - Swift: `SaolaTextArea`: ô nhiều dòng cho `<textarea>`, cao theo chữ rồi cuộn bên trong. Return của bàn phím rời xuống dòng và gõ tiếp được; `TextField(axis: .vertical)` coi đó là gửi rồi rời ô. Mã do compiler mới sinh cần bản này.
 - Swift: `saolaFitHeight()`: `max-height` theo `vh`/`dvh`: cao theo nội dung nhưng không quá khoảng còn thấy. Mã do compiler mới sinh cần bản này.
+- Swift: `SaolaTextInput(…, onEnter:)`; Kotlin: `SaolaTextField(multiline = true, onSubmit = …)`: ô chat `data-native-enter="submit"`: Enter của bàn phím rời gửi, Shift+Enter xuống dòng, Return của bàn phím màn hình vẫn xuống dòng.
+- Sửa (Android): Shift+Enter của bàn phím rời không xuống dòng trong ô nhiều dòng.
 
 ## 0.4.7 - 2026-12-27
 

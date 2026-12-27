@@ -19,4 +19,12 @@ class FieldsTest {
         assertEquals("dong mot\ndong hai", back.text)
         assertEquals(TextRange(17), back.selection)
     }
+
+    @Test
+    fun shift_enter_xuong_dong_tai_con_tro() {
+        val split = saolaNewLine(TextFieldValue("onetwo", TextRange(3)))
+        assertEquals("one\ntwo", split.text)
+        assertEquals(TextRange(4), split.selection)
+        assertEquals("one\n", saolaNewLine(TextFieldValue("onetwo", TextRange(6, 3))).text)
+    }
 }

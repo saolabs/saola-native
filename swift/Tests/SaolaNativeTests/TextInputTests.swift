@@ -6,6 +6,17 @@ import SwiftUI
 /// Chỉ chạy trên iOS: `xcodebuild test -scheme SaolaNative -destination 'platform=iOS Simulator,…'` trong `swift/`.
 @MainActor
 final class TextInputTests: XCTestCase {
+    /// Ô chat: bỏ đúng ký tự xuống dòng do Enter chèn; gõ chữ thường hay dán nhiều dòng thì không phải Enter.
+    func testBoXuongDongCuaEnter() {
+        XCTAssertEqual(saolaWithoutEnter("xin chào", "xin chào\n"), "xin chào")
+        XCTAssertEqual(saolaWithoutEnter("a\n", "a\n\n"), "a\n")
+        XCTAssertEqual(saolaWithoutEnter("mộthai", "một\nhai"), "mộthai")
+        XCTAssertEqual(saolaWithoutEnter("chọn hết", "\n"), "chọn hết", "đang chọn chữ thì không mất chữ")
+        XCTAssertNil(saolaWithoutEnter("a", "ab"))
+        XCTAssertNil(saolaWithoutEnter("a\nb", "a\nbc"))
+        XCTAssertNil(saolaWithoutEnter("", "dòng 1\ndòng 2"))
+    }
+
     private final class Form: ObservableObject {
         @Published var email = "a@b.c"
         @Published var password = ""

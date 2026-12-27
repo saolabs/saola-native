@@ -18,27 +18,56 @@ public struct SaolaTextInput<Field: View>: View {
         var reported: String?
         /// Chữ đang có trong ô mà `text` chưa nhận.
         var missed: String?
+        /// Lúc bấm Enter ở bàn phím rời mà ký tự xuống dòng của nó chưa vào ô.
+        var enter: Date?
         #if os(iOS)
         lazy var probe = UIView()
         #endif
     }
 
     private let text: Binding<String>
+    private let onEnter: (@MainActor () -> Void)?
     private let field: (Binding<String>) -> Field
     @State private var keys = Keys()
 
-    public init(_ text: Binding<String>, @ViewBuilder field: @escaping (Binding<String>) -> Field) {
+    /// `onEnter`: ô nhiều dòng `data-native-enter="submit"` (ô chat). Enter của bàn phím rời gửi, Shift+Enter xuống dòng;
+    /// bàn phím màn hình không báo phím nên Return của nó vẫn xuống dòng.
+    public init(_ text: Binding<String>, onEnter: (@MainActor () -> Void)? = nil, @ViewBuilder field: @escaping (Binding<String>) -> Field) {
         self.text = text
+        self.onEnter = onEnter
         self.field = field
     }
 
     private func assign(_ value: String) {
+        let old = text.wrappedValue
         keys.reported = value
         keys.missed = nil
         text.wrappedValue = value
+        submitOnEnter(old, value)
+    }
+
+    /// SwiftUI báo phím trước cả những chữ gõ sát trước đó, nên chờ ký tự xuống dòng của Enter vào ô rồi mới bỏ nó đi và gửi.
+    private func submitOnEnter(_ old: String, _ new: String) {
+        guard let onEnter, let enter = keys.enter, enter.timeIntervalSinceNow > -1, let kept = saolaWithoutEnter(old, new) else { return }
+        keys.enter = nil
+        // ponytail: chữ của tin sau tới trong đúng nhịp này (dưới ~30 ms sau Enter) có thể dính vào tin trước; người gõ không nhanh tới vậy
+        Task { @MainActor in
+            text.wrappedValue = kept
+            onEnter()
+        }
+    }
+
+    private func pressed(_ press: KeyPress) -> KeyPress.Result {
+        if press.phase == .repeat { return press.modifiers.contains(.shift) ? .ignored : .handled }
+        keys.enter = press.modifiers.contains(.shift) ? nil : Date()
+        return .ignored
     }
 
     public var body: some View {
+        if onEnter == nil { input } else { input.onKeyPress(.return, phases: [.down, .repeat], action: pressed) }
+    }
+
+    @ViewBuilder private var input: some View {
         let input = field(Binding(get: { keys.missed ?? text.wrappedValue }, set: { assign($0) }))
         #if os(iOS)
         input.background(FieldProbe(view: keys.probe)).onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)
@@ -47,8 +76,10 @@ public struct SaolaTextInput<Field: View>: View {
                   let shown = (changed as? UITextField)?.text ?? (changed as? UITextView)?.text else { return }
             defer { keys.reported = nil }
             guard keys.reported != shown else { return }
+            let old = text.wrappedValue
             keys.missed = shown
             text.wrappedValue = shown
+            submitOnEnter(old, shown)
             DispatchQueue.main.async {
                 guard let missed = keys.missed else { return }
                 keys.missed = nil
@@ -59,6 +90,15 @@ public struct SaolaTextInput<Field: View>: View {
         input
         #endif
     }
+}
+
+/// Chữ trước khi Enter chèn xuống dòng; `nil` nếu lần đổi chữ này không phải do Enter. Enter khi đang chọn chữ thì giữ chữ đó như web.
+func saolaWithoutEnter(_ old: String, _ new: String) -> String? {
+    let tail = zip(old.reversed(), new.reversed()).prefix { $0 == $1 }.count
+    let head = new.dropLast(tail)
+    guard head.last == "\n" else { return nil }
+    let kept = String(head.dropLast()) + new.suffix(tail)
+    return kept.count < old.count ? old : kept
 }
 
 #if os(iOS)

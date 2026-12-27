@@ -43,6 +43,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextLayoutResult
@@ -95,10 +101,15 @@ private fun Modifier.saolaFieldRoom(): Modifier {
     }
 }
 
+/** Chèn xuống dòng tại con trỏ, thay phần đang chọn. */
+internal fun saolaNewLine(field: TextFieldValue): TextFieldValue =
+    TextFieldValue(field.text.replaceRange(field.selection.min, field.selection.max, "\n"), TextRange(field.selection.min + 1))
+
 /**
  * `<input @bind>` kiểu chữ. `plain` = dự án có CSS riêng (không viền/nền mặc định, kiểu do CSS quyết định);
  * không thì ô viền mặc định của Material. Enter chạy `onSubmit` (ô trong `<form @submit>`).
- * `multiline` = `<textarea>`: chữ xuống dòng, ô cao theo nội dung (tới `max-height`), Enter thêm dòng mới.
+ * `multiline` = `<textarea>`: chữ xuống dòng, ô cao theo nội dung (tới `max-height`), Enter thêm dòng mới; kèm `onSubmit`
+ * (`data-native-enter="submit"`, ô chat) thì Enter của bàn phím rời gửi, Shift+Enter và bàn phím màn hình vẫn xuống dòng.
  */
 @Composable
 fun SaolaTextField(
@@ -127,22 +138,35 @@ fun SaolaTextField(
         }
     }
     val isPassword = password || inputType == "password"
+    val done = if (onSubmit != null && !multiline) ImeAction.Done else ImeAction.Default
     val keyboard = when {
-        isPassword -> KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
-        inputType == "email" -> KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
-        inputType == "url" -> KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
-        inputType == "number" -> KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
-        inputType == "tel" -> KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
-        else -> KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default)
+        isPassword -> KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = done)
+        inputType == "email" -> KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false, imeAction = done)
+        inputType == "url" -> KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = done)
+        inputType == "number" -> KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = done)
+        inputType == "tel" -> KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = done)
+        else -> KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = done)
     }
     val actions = KeyboardActions(onDone = { onSubmit?.invoke() })
+    val sends = if (multiline) onSubmit else null
+    val keyed = if (!multiline) modifier else modifier.onPreviewKeyEvent { event ->
+        val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+        val onScreen = event.nativeKeyEvent.flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD != 0
+        if (!enter || onScreen || (sends == null && !event.isShiftPressed)) return@onPreviewKeyEvent false
+        if (event.type == KeyEventType.KeyDown) {
+            // Compose bỏ qua Shift+Enter nên tự chèn; giữ phím thì không gửi lặp
+            if (event.isShiftPressed) change(saolaNewLine(if (field.text == reported) field else shown))
+            else if (event.nativeKeyEvent.repeatCount == 0) sends?.invoke()
+        }
+        true
+    }
     val visual = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None
     if (!plain) {
         OutlinedTextField(
             value = shown, onValueChange = change, enabled = enabled, singleLine = !multiline,
             placeholder = { Text(placeholder) }, textStyle = LocalTextStyle.current.merge(textStyle),
             visualTransformation = visual, keyboardOptions = keyboard, keyboardActions = actions,
-            modifier = modifier.fillMaxWidth(),
+            modifier = keyed.fillMaxWidth(),
         )
         return
     }
@@ -163,7 +187,7 @@ fun SaolaTextField(
         value = shown, onValueChange = change, enabled = enabled, singleLine = !multiline,
         textStyle = LocalTextStyle.current.merge(textStyle).copy(color = color),
         cursorBrush = SolidColor(color), visualTransformation = visual, keyboardOptions = keyboard, keyboardActions = actions,
-        modifier = if (multiline) modifier.saolaFieldRoom().onFocusChanged { focused = it.isFocused } else modifier,
+        modifier = if (multiline) keyed.saolaFieldRoom().onFocusChanged { focused = it.isFocused } else modifier,
         onTextLayout = { text = it },
         decorationBox = { inner ->
             Box(Modifier.fillMaxWidth().bringIntoViewRequester(cursor).onSizeChanged { height = it.height }, contentAlignment = if (multiline) androidx.compose.ui.Alignment.TopStart else androidx.compose.ui.Alignment.CenterStart) {
