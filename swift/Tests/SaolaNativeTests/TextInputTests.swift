@@ -38,6 +38,26 @@ final class TextInputTests: XCTestCase {
         XCTAssertTrue(page.bounds.contains(CGPoint(x: 5, y: caret.maxY)), "\(page.bounds) \(caret)")
     }
 
+    /// Ô đã cao tối đa, chữ cuộn bên trong: mép ô là phần đệm nằm ngoài khung thấy được, nên dòng có con trỏ phải cách mép đủ phần đệm đó.
+    func testDongDangGoKhongBiCatChanChu() {
+        let area = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        area.font = .systemFont(ofSize: 16)
+        area.text = (1...30).map { "dòng \($0)" }.joined(separator: "\n")
+        area.layoutIfNeeded()
+        for at in [area.endOfDocument, area.position(from: area.beginningOfDocument, offset: 120)!] {
+            area.selectedTextRange = area.textRange(from: at, to: at)
+            let caret = area.caretRect(for: at)
+            // UIKit chỉ cuộn cho con trỏ chạm mép: mép dưới, rồi mép trên
+            for y in [caret.maxY - 200, caret.minY] {
+                area.contentOffset.y = y
+                area.saolaRevealCaret()
+                // đệm 8, UIKit làm tròn vị trí cuộn theo điểm ảnh
+                XCTAssertGreaterThan(area.bounds.maxY - caret.maxY, 7)
+                XCTAssertGreaterThan(caret.minY - area.bounds.minY, 7)
+            }
+        }
+    }
+
     /// Ô chat trong trang cuộn: ô cao tới 180 rồi tự cuộn, hàng nút gửi cao 60 nằm dưới ô.
     private struct Chat: View {
         @ObservedObject var form: Form

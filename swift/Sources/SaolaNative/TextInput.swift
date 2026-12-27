@@ -215,6 +215,8 @@ extension UITextView {
     /// không đủ chỗ cho cả hai thì con trỏ thắng.
     func saolaRevealCaret(form: UIView? = nil) {
         guard let end = selectedTextRange?.end else { return }
+        // `SaolaTextArea.inset` đẩy phần đệm của ô ra ngoài khung thấy được, mà UIKit chỉ cuộn cho con trỏ chạm mép ô: dòng ở mép mất chân chữ
+        scrollRectToVisible(caretRect(for: end).insetBy(dx: 0, dy: -textContainerInset.bottom), animated: false)
         // chữ dài hơn ô thì ô tự cuộn bên trong: phần cần thấy không vượt ra ngoài ô
         let line = caretRect(for: end).insetBy(dx: 0, dy: -8).intersection(bounds)
         guard !line.isNull else { return }

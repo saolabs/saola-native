@@ -1,5 +1,9 @@
 # Changelog
 
+## Chưa phát hành
+
+- Sửa (iOS): ô nhiều dòng đã cao tối đa thì dòng đang gõ bị cắt chân chữ ở mép ô.
+
 ## 0.4.9 - 2026-12-27
 
 - Sửa (iOS): tin dài ở ô chat (`data-native-enter="submit"`) đẩy nút gửi xuống sau bàn phím. Vùng cuộn nay chạy theo con trỏ mà vẫn giữ đáy form trong tầm nhìn.
