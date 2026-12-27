@@ -1,6 +1,8 @@
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
 #endif
 
 /// Bọc `TextField`/`SecureField` để không mất phím; dùng cho view sinh từ `.sao` và cho saola-ui.
@@ -76,3 +78,40 @@ func saolaCovers(_ field: UIView, _ probe: UIView) -> Bool {
     return field.bounds.contains(probe.convert(CGPoint(x: probe.bounds.midX, y: probe.bounds.midY), to: field))
 }
 #endif
+
+/// `<textarea>`: gọi như `TextField`, cao theo chữ và không quá khoảng được cho (rồi cuộn bên trong).
+/// Không dùng `TextField(axis: .vertical)`: Return của bàn phím rời bị nó coi là gửi (`onSubmit`) và rời ô, chữ gõ sau đó mất.
+public struct SaolaTextArea: View {
+    private let text: Binding<String>
+    private let hint: Text
+    private let bordered: Bool
+
+    /// `bordered`: dự án không có CSS thì vẽ khung như `.roundedBorder` của `TextField`.
+    public init(_ label: String, text: Binding<String>, prompt: Text? = nil, bordered: Bool = false) {
+        self.text = text
+        self.hint = prompt ?? Text(verbatim: label)
+        self.bordered = bordered
+    }
+
+    // lề sẵn có của `UITextView`/`NSTextView` trong `TextEditor`: bỏ đi, lề do CSS quyết định
+    #if os(macOS)
+    private static let inset = EdgeInsets(top: 0, leading: -5, bottom: 0, trailing: -5)
+    private static let hintColor = Color(nsColor: .placeholderTextColor)
+    #else
+    private static let inset = EdgeInsets(top: -8, leading: -5, bottom: -8, trailing: -5)
+    private static let hintColor = Color(uiColor: .placeholderText)
+    #endif
+
+    public var body: some View {
+        SaolaFitHeight {
+            // luôn chiếm chỗ: ô trống vẫn cao một dòng
+            hint.foregroundStyle(Self.hintColor).lineLimit(1).opacity(text.wrappedValue.isEmpty ? 1 : 0).accessibilityHidden(true)
+            TextEditor(text: text)
+                .scrollContentBackground(.hidden)
+                .padding(Self.inset)
+                .accessibilityLabel(hint)
+        }
+        .padding(bordered ? 7 : 0)
+        .overlay { if bordered { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) } }
+    }
+}

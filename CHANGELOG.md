@@ -7,6 +7,9 @@
 - `SaolaFormScope`, `SaolaFormValue`: `event.currentTarget` của `<form @submit(f(event))>` nay là form thật trên native: `new FormData(form)` đọc
   đủ các ô có `name` (đọc lúc gửi, nên bấm Return vẫn lấy đúng chữ bàn phím vừa chốt), `form.reset()`, `closest('form')`, `instanceof HTMLFormElement`.
 - Sửa: `Object.fromEntries(new FormData(…))` và `for…of` trên `FormData` báo "object is not iterable".
+- Sửa (iOS): bàn phím che nửa dưới hộp thoại `position: fixed`. Phần tử fixed cao kín màn nay co lại trên bàn phím như Android; thanh neo một mép vẫn để bàn phím phủ lên.
+- Swift: `SaolaTextArea`: ô nhiều dòng cho `<textarea>`, cao theo chữ rồi cuộn bên trong. Return của bàn phím rời xuống dòng và gõ tiếp được; `TextField(axis: .vertical)` coi đó là gửi rồi rời ô. Mã do compiler mới sinh cần bản này.
+- Swift: `saolaFitHeight()`: `max-height` theo `vh`/`dvh`: cao theo nội dung nhưng không quá khoảng còn thấy. Mã do compiler mới sinh cần bản này.
 
 ## 0.4.7 - 2026-12-27
 

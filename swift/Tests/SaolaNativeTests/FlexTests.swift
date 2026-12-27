@@ -29,6 +29,33 @@ final class FlexTests: XCTestCase {
     }
 
     #if os(macOS)
+    /// Hộp thoại `max-height: 88dvh`: ôm nội dung khi đủ chỗ, thấp lại (thân cuộn) khi bàn phím chiếm mất chỗ.
+    @MainActor func testFitHeightKhongTranKhoiChoDuocCho() {
+        func height(body: CGFloat, in room: CGFloat) -> CGFloat {
+            let dialog = VStack(spacing: 0) {
+                Color.red.frame(height: 50)
+                ScrollView { Color.blue.frame(height: body) }
+            }
+            .frame(maxHeight: 700).saolaFitHeight()
+            return NSHostingController(rootView: dialog).sizeThatFits(in: CGSize(width: 300, height: room)).height
+        }
+        XCTAssertEqual(height(body: 100, in: 800), 150, accuracy: 1)
+        XCTAssertEqual(height(body: 900, in: 800), 700, accuracy: 1)
+        XCTAssertEqual(height(body: 900, in: 400), 400, accuracy: 1)
+    }
+
+    /// `<textarea>`: trống vẫn cao một dòng, cao dần theo chữ, hết chỗ thì dừng (cuộn bên trong).
+    @MainActor func testTextAreaCaoTheoChu() {
+        func height(_ text: String, in room: CGFloat = 1000) -> CGFloat {
+            NSHostingController(rootView: SaolaTextArea("gợi ý", text: .constant(text)).font(.system(size: 16))).sizeThatFits(in: CGSize(width: 300, height: room)).height
+        }
+        let line = height("")
+        XCTAssertGreaterThan(line, 10)
+        XCTAssertEqual(height("một"), line, accuracy: 3)
+        XCTAssertEqual(height("một\nhai\nba"), 3 * line, accuracy: 8)
+        XCTAssertEqual(height(String(repeating: "dòng\n", count: 40), in: 200), 200, accuracy: 1)
+    }
+
     @MainActor func testMaxWidthChiLaTran() {
         func width(_ text: String, _ limit: CGFloat, in room: CGFloat) -> CGSize {
             NSHostingController(rootView: Text(text).saolaMaxWidth(limit)).sizeThatFits(in: CGSize(width: room, height: 1000))

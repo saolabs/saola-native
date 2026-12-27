@@ -106,8 +106,7 @@ public struct NativeShell<Content: View>: View {
             .environment(\.saolaWidth, width)
             .environment(\.saolaInShell, true)
             .overlayPreferenceValue(SaolaFixedKey.self) { items in
-                // như web: bàn phím phủ lên phần tử fixed (thanh dưới), không đẩy nó lên
-                ZStack { ForEach(items) { $0.view } }.ignoresSafeArea(.keyboard)
+                ZStack { ForEach(items) { $0.view.ignoresSafeArea(.keyboard, edges: $0.underKeyboard) } }
             }
             .onPreferenceChange(SaolaPageBackgroundKey.self) { pageBackground = $0 }
             .onPreferenceChange(SaolaOwnsTopBarKey.self) { ownsTopBar = $0 }
@@ -257,6 +256,9 @@ private struct ClipToSafeArea: ViewModifier {
 
 struct SaolaFixedItem: Identifiable {
     let id: UUID
+    /// Mép bàn phím được phủ lên. Phần tử cao kín màn (hộp thoại, ngăn kéo) thì không: nó co lại trên bàn phím để ô nhập không bị
+    /// che; thanh neo một mép thì để bàn phím phủ lên như web. Như `SaolaFixed` của Kotlin.
+    let underKeyboard: Edge.Set
     let view: AnyView
 }
 
@@ -284,7 +286,7 @@ private struct SaolaFixedAnchor<Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         Color.clear
             .frame(width: 0, height: 0)
-            .preference(key: SaolaFixedKey.self, value: [SaolaFixedItem(id: id, view: AnyView(placed))])
+            .preference(key: SaolaFixedKey.self, value: [SaolaFixedItem(id: id, underKeyboard: fillHeight ? [] : .bottom, view: AnyView(placed))])
     }
 }
 

@@ -88,6 +88,32 @@ public extension View {
     }
 }
 
+/// CSS `max-height` theo `vh`/`dvh`: cao theo nội dung nhưng không quá khoảng được cho, nên hộp thoại thấp lại khi bàn phím mở và phần
+/// thân cuộn bên trong. Trong vùng cuộn (không giới hạn chiều cao) thì như `fixedSize(vertical:)`. Nhiều con thì xếp chồng, cùng cao.
+struct SaolaFitHeight: Layout {
+    private func offer(_ proposal: ProposedViewSize, _ all: Subviews) -> ProposedViewSize {
+        let natural = all.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)).height }.max() ?? 0
+        return ProposedViewSize(width: proposal.width, height: min(natural, proposal.height ?? .infinity))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let offer = offer(proposal, subviews)
+        let sizes = subviews.map { $0.sizeThatFits(offer) }
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let offer = offer(proposal, subviews)
+        subviews.forEach { $0.place(at: bounds.origin, proposal: offer) }
+    }
+}
+
+public extension View {
+    func saolaFitHeight() -> some View {
+        SaolaFitHeight { self }
+    }
+}
+
 private struct SaolaRowStartKey: LayoutValueKey { static let defaultValue = false }
 
 /// `<table>`: các ô là con phẳng, `SaolaTableRow` đánh dấu đầu hàng; cột rộng theo nội dung như web.
