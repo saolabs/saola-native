@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.9 - 2026-12-27
+
+- Sửa (iOS): tin dài ở ô chat (`data-native-enter="submit"`) đẩy nút gửi xuống sau bàn phím. Vùng cuộn nay chạy theo con trỏ mà vẫn giữ đáy form trong tầm nhìn.
+
 ## 0.4.8 - 2026-12-27
 
 - `SaolaField`: ô chữ không `@bind` tự giữ chữ người dùng gõ, như ô của trình duyệt; giá trị trong view đổi thì theo giá trị mới. Mã do
