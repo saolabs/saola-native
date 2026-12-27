@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.8 - 2026-12-27
 
 - `SaolaField`: ô chữ không `@bind` tự giữ chữ người dùng gõ, như ô của trình duyệt; giá trị trong view đổi thì theo giá trị mới. Mã do
   compiler mới sinh cần bản này.
