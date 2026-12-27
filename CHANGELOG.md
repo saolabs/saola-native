@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.11 - 2026-12-27
 
 - Sửa (iOS/Android): lớp phủ kín màn (`position: fixed` neo cả bốn mép, như hộp thoại) mở ra thì bàn phím của ô phía sau đóng lại; trước đây bàn phím ở lại và che mất nút của hộp.
 - Sửa (Android): viền một cạnh (`border-bottom`…) của phần tử có nền không còn bị chính nền đó che mất.
