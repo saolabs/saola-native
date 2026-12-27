@@ -287,6 +287,12 @@ private struct SaolaFixedAnchor<Content: View>: View {
         Color.clear
             .frame(width: 0, height: 0)
             .preference(key: SaolaFixedKey.self, value: [SaolaFixedItem(id: id, underKeyboard: fillHeight ? [] : .bottom, view: AnyView(placed))])
+            #if os(iOS)
+            // lớp phủ kín màn (hộp thoại) che ô đang gõ: đóng bàn phím như khi iOS mở một sheet, để hộp có đủ chỗ
+            .onAppear {
+                if fillWidth && fillHeight { FieldMark.all.allObjects.forEach { $0.window?.endEditing(true) } }
+            }
+            #endif
     }
 }
 

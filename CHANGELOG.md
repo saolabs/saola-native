@@ -1,5 +1,11 @@
 # Changelog
 
+## Chưa phát hành
+
+- Sửa (iOS/Android): lớp phủ kín màn (`position: fixed` neo cả bốn mép, như hộp thoại) mở ra thì bàn phím của ô phía sau đóng lại; trước đây bàn phím ở lại và che mất nút của hộp.
+- Sửa (Android): viền một cạnh (`border-bottom`…) của phần tử có nền không còn bị chính nền đó che mất.
+- Thêm (Android): `SaolaCheckbox` nhận `onCheckedChange = null`: ô chỉ để vẽ khi cả `<label>` bọc nó đã là vùng chạm.
+
 ## 0.4.10 - 2026-12-27
 
 - Sửa (iOS): ô nhiều dòng đã cao tối đa thì dòng đang gõ bị cắt chân chữ ở mép ô.

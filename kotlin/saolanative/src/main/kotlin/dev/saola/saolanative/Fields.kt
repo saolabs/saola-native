@@ -29,7 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -72,7 +72,9 @@ fun saoDeco(underline: Boolean = false, strike: Boolean = false): TextDecoration
 enum class SaoSide { Top, Bottom, Start, End }
 
 /** Viền một cạnh (CSS `border-top` …): vẽ trong biên, không bo góc. */
-fun Modifier.saoSide(side: SaoSide, width: Double, color: Color): Modifier = if (width <= 0.0 || color.alpha == 0f) this else drawBehind {
+fun Modifier.saoSide(side: SaoSide, width: Double, color: Color): Modifier = if (width <= 0.0 || color.alpha == 0f) this else drawWithContent {
+    // vẽ sau nội dung: nền của chính phần tử nằm phía trong modifier này, vẽ trước thì bị nền đè mất
+    drawContent()
     val w = width.dp.toPx()
     when (side) {
         SaoSide.Top -> drawRect(color, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, w))
@@ -203,12 +205,14 @@ fun SaolaTextField(
 /**
  * `<input type="checkbox">` của dự án có CSS: ô vuông theo cỡ CSS (mặc định 18dp), như `SaolaCheckboxStyle` của SwiftUI.
  * Công tắc Material rộng 52dp nên đè lên chữ bên cạnh; vùng chạm vẫn đủ 48dp.
+ * `onCheckedChange = null`: ô chỉ để vẽ, vùng chạm và phần trợ năng thuộc về `<label>` bọc nó.
  */
 @Composable
-fun SaolaCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+fun SaolaCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val tint = (if (checked) MaterialTheme.colorScheme.primary else LocalContentColor.current).copy(alpha = if (enabled) 1f else 0.4f)
     val mark = MaterialTheme.colorScheme.onPrimary
-    Canvas(modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange).size(18.dp)) {
+    val press = onCheckedChange?.let { Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = it) } ?: Modifier
+    Canvas(modifier.then(press).size(18.dp)) {
         val side = size.minDimension
         val line = side / 12
         val corner = CornerRadius(side / 5)

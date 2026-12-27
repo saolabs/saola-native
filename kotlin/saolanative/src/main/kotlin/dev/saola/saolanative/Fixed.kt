@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -21,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -80,4 +82,7 @@ fun SaolaFixed(
         host.items.add(item)
         onDispose { host.items.remove(item) }
     }
+    // lớp phủ kín màn (hộp thoại) che ô đang gõ: bỏ tiêu điểm để bàn phím đóng, hộp có đủ chỗ
+    val focus = LocalFocusManager.current
+    LaunchedEffect(host) { if (fillWidth && fillHeight) focus.clearFocus() }
 }
