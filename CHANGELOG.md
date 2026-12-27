@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.10 - 2026-12-27
 
 - Sửa (iOS): ô nhiều dòng đã cao tối đa thì dòng đang gõ bị cắt chân chữ ở mép ô.
 
