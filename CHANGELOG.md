@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.12 - 2026-12-28
 
 - Liên kết tới route `api` (tải tệp, xuất dữ liệu) nay tải tệp về kèm phiên đăng nhập rồi mở, thay vì ra màn «Tính năng này chưa có trên ứng dụng» hoặc trình duyệt ngoài app (không có phiên nên bị từ chối). iOS: xem ngay trong app, lưu hoặc chia sẻ từ màn xem. Android: tệp máy chủ trả `attachment` vào thư mục Tải xuống (Android 10 trở lên) rồi mở bằng app xem được nó. macOS: hỏi chỗ lưu. Tải lỗi thì hiện lý do máy chủ trả.
 - Sửa (Swift): `App.Http.download` gặp token hết hạn thì làm mới rồi tải lại, như các lời gọi khác; trước đây báo lỗi dù đã làm mới xong.
