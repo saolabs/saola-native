@@ -1,5 +1,11 @@
 # Changelog
 
+## Chưa phát hành
+
+- Thêm (iOS/macOS/Android): `data-native-markdown` vẽ công thức LaTeX, nhận cùng cú pháp với bản web (`\(…\)`, `$…$`, `\[…\]`, `$$…$$`): phân số, căn, chỉ số, tích phân, tổng, giới hạn, ma trận, `cases`, `aligned`, dấu mũ, khung. Trước đây hiện nguyên mã như `17 \times 23`. Công thức riêng dòng quá rộng thì cuộn ngang; lệnh chưa hỗ trợ hiện tên lệnh. Không thêm thư viện ngoài.
+- Sửa (Android): bảng Markdown hiện thành bảng thay vì các dòng `| a | b |` thô.
+- Sửa (iOS/macOS/Android): dấu `|` trong công thức ở ô bảng, như `\(\ln|x|\)`, không còn cắt ô làm đôi.
+
 ## 0.4.12 - 2026-12-28
 
 - Liên kết tới route `api` (tải tệp, xuất dữ liệu) nay tải tệp về kèm phiên đăng nhập rồi mở, thay vì ra màn «Tính năng này chưa có trên ứng dụng» hoặc trình duyệt ngoài app (không có phiên nên bị từ chối). iOS: xem ngay trong app, lưu hoặc chia sẻ từ màn xem. Android: tệp máy chủ trả `attachment` vào thư mục Tải xuống (Android 10 trở lên) rồi mở bằng app xem được nó. macOS: hỏi chỗ lưu. Tải lỗi thì hiện lý do máy chủ trả.

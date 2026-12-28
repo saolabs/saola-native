@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Markdown of `data-native-markdown`: blocks are split here, inline syntax is left to `AttributedString`.
-/// ponytail: the subset chat answers use (headings, lists, quotes, fenced code, pipe tables); no images,
-/// HTML or math. Swap in a CommonMark package if answers need more.
+/// ponytail: the subset chat answers use (headings, lists, quotes, fenced code, pipe tables, formulas); no images
+/// or HTML. Swap in a CommonMark package if answers need more.
 public struct SaolaMarkdown: View {
     let blocks: [Block]
 
@@ -15,6 +15,7 @@ public struct SaolaMarkdown: View {
         case quote(String)
         case code(String)
         case table([[String]])
+        case math(String)
         case rule
     }
 
@@ -62,14 +63,12 @@ public struct SaolaMarkdown: View {
                     }
                 }
             }
+        case .math(let tex): SaolaMathView(tex: tex)
         case .rule: Divider()
         }
     }
 
-    private func inline(_ text: String) -> Text {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return Text((try? AttributedString(markdown: text, options: options)) ?? AttributedString(text))
-    }
+    private func inline(_ text: String) -> SaolaInlineMarkdown { SaolaInlineMarkdown(text: text) }
 
     static func parse(_ source: String) -> [Block] {
         var blocks: [Block] = []
@@ -83,7 +82,8 @@ public struct SaolaMarkdown: View {
             if !rows.isEmpty { blocks.append(.table(rows)) }
             paragraph = []; quote = []; rows = []
         }
-        for raw in source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
+        var lines = source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")[...]
+        while let raw = lines.popFirst() {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let open = code {
                 if line.hasPrefix("```") { blocks.append(.code(open.joined(separator: "\n"))); code = nil }
@@ -92,6 +92,8 @@ public struct SaolaMarkdown: View {
                 flush(); code = []
             } else if line.isEmpty {
                 flush()
+            } else if let math = SaolaMath.block(line, lines) {
+                flush(); blocks.append(.math(math.tex)); lines = math.rest
             } else if let match = line.wholeMatch(of: #/(#{1,6})\s+(.*)/#) {
                 flush(); blocks.append(.heading(match.1.count, String(match.2)))
             } else if line.wholeMatch(of: #/(-\s*){3,}|(\*\s*){3,}|(_\s*){3,}/#) != nil {
@@ -106,8 +108,7 @@ public struct SaolaMarkdown: View {
                 quote.append(line.dropFirst().trimmingCharacters(in: .whitespaces))
             } else if line.hasPrefix("|") {
                 if rows.isEmpty { flush() }
-                let cells = line.trimmingCharacters(in: CharacterSet(charactersIn: "|")).components(separatedBy: "|")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                let cells = SaolaMath.cells(line)
                 // the `|---|:--|` line under the header carries no text
                 if !cells.allSatisfy({ $0.wholeMatch(of: #/:?-+:?/#) != nil }) { rows.append(cells) }
             } else if case .item(let depth, let marker, let text)? = blocks.last, paragraph.isEmpty, raw.hasPrefix(" ") {

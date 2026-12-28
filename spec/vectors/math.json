@@ -1,0 +1,55 @@
+{
+"tex":[
+{"tex": "17 \\times 23 = 391", "text": "17 × 23 = 391", "box": [55.0, 7.0, 2.0]},
+{"tex": "-b \\pm \\sqrt{b^2 - 4ac}", "text": "−b ± √(b^2 − 4ac)", "box": [61.76, 10.9, 3.3]},
+{"tex": "x = \\frac{-b}{2a}", "text": "x = (−b)/(2a)", "box": [28.6, 13.75, 8.75]},
+{"tex": "\\frac12 + \\dfrac{x^3}{3}", "text": "1/2 + (x^3)/3", "box": [30.0, 15.65, 8.75]},
+{"tex": "\\sqrt[3]{8} = 2", "text": "3√8 = 2", "box": [28.8, 9.0, 3.3]},
+{"tex": "\\int_0^1 x^2\\,dx", "text": "∫_0^1 x^2dx", "box": [37.6, 13.2, 8.7]},
+{"tex": "\\sum_{n=1}^{\\infty} \\frac{1}{n^2}", "text": "∑_(n = 1)^∞ 1/(n^2)", "box": [24.8, 17.5, 12.5]},
+{"tex": "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1", "text": "lim_(x → 0) (sin x)/x = 1", "box": [57.0, 13.75, 9.8]},
+{"tex": "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}", "text": "(1 2; 3 4)", "box": [29.64, 14.0, 9.0]},
+{"tex": "f(x) = \\begin{cases} x^2 & \\text{nếu } x \\ge 0 \\\\ -x & \\text{nếu } x < 0 \\end{cases}", "text": "f(x) = {x^2 nếu x ≥ 0; −x nếu x < 0", "box": [96.6, 14.95, 9.95]},
+{"tex": "\\begin{aligned} 2x + 3 &= 7 \\\\[4pt] x &= 2 \\end{aligned}", "text": "2x + 3 = 7; x = 2", "box": [40.0, 14.25, 8.75]},
+{"tex": "\\left(\\frac{a}{b}\\right)^2", "text": "(a/b)^2", "box": [23.28, 15.95, 9.25]},
+{"tex": "\\left. x^2 \\right|_{0}", "text": "x^2|_0", "box": [17.6, 9.4, 6.6]},
+{"tex": "\\boxed{x = 2}", "text": "□(x = 2)", "box": [25.6, 9.5, 4.5]},
+{"tex": "\\widehat{ABC} = 90^\\circ", "text": "ˆ(ABC) = 90°", "box": [40.6, 10.6, 2.0]},
+{"tex": "\\overline{AB} \\perp \\vec{u}", "text": "‾(AB) ⊥ →u", "box": [25.6, 10.4, 2.0]},
+{"tex": "\\binom{n}{k}", "text": "(n/k)", "box": [18.68, 14.25, 9.25]},
+{"tex": "x \\in \\mathbb{R}, \\mathbf{v} \\ne 0", "text": "x ∈ ℝ, v ≠ 0", "box": [47.9, 7.0, 2.0]},
+{"tex": "f''(x) = e^{-x^2}", "text": "f′′(x) = e^(−x^2)", "box": [56.97, 10.3, 2.0]},
+{"tex": "y^\\prime = f_1'(x)", "text": "y′ = f_1′(x)", "box": [49.8, 7.0, 4.2]},
+{"tex": "\\underbrace{a + a}_{n \\text{ lần}}", "text": "⏟(a + a)_(n lần)", "box": [19.4, 8.7, 13.4]},
+{"tex": "A \\xrightarrow{t^\\circ} B", "text": "A ⟶^(t°) B", "box": [22.6, 14.8, 2.0]},
+{"tex": "\\log_2 8 = 3", "text": "log_2 8 = 3", "box": [41.5, 7.0, 4.2]},
+{"tex": "25\\% \\text{ của } 1{,}200", "text": "25% của 1,200", "box": [65.0, 7.0, 2.0]},
+{"tex": "\\{1; 2\\} \\not\\subset A", "text": "{1; 2} ⊄ A", "box": [42.3, 7.0, 2.0]},
+{"tex": "x \\leq y \\Rightarrow \\alpha \\cdot \\Delta", "text": "x ≤ y ⇒ α ⋅ Δ", "box": [50.6, 7.0, 2.0]},
+{"tex": "a_{n+1} = a_n + d \\pmod{7}", "text": "a_(n + 1) = a_n + d (mod 7)", "box": [88.1, 7.0, 4.2]},
+{"tex": "\\foo{x} + 1", "text": "foox + 1", "box": [34.4, 7.0, 2.0]},
+{"tex": "\\frac{1}{", "text": "1/", "box": [8.0, 13.75, 0.0]},
+{"tex": "x} + \\right) 2", "text": "x + )2", "box": [42.8, 7.25, 1.75]},
+{"tex": "", "text": "", "box": [0.0, 0.0, 0.0]}
+],
+"inline":[
+{"source": "Kết quả \\(17 \\times 23 = 391\\).", "text": "Kết quả ▢.", "formulas": ["17 × 23 = 391"], "display": [false]},
+{"source": "Ta có $a^2$ và $$b_1$$, \\[c\\]", "text": "Ta có ▢ và ▢, ▢", "formulas": ["a^2", "b_1", "c"], "display": [false, true, true]},
+{"source": "Giá $5 đến $10, tức 5 $ mỗi món", "text": "Giá $5 đến $10, tức 5 $ mỗi món", "formulas": [], "display": []},
+{"source": "Mã `\\(x\\)` và ``$a$ ` $b$`` giữ nguyên, \\$x$ cũng vậy", "text": "Mã `\\(x\\)` và ``$a$ ` $b$`` giữ nguyên, \\$x$ cũng vậy", "formulas": [], "display": []},
+{"source": "**Đáp án: \\(x=1\\)** \\(x + ", "text": "**Đáp án: ▢** \\(x + ", "formulas": ["x = 1"], "display": [false]},
+{"source": "\\(a\n+ b\\)", "text": "▢", "formulas": ["a + b"], "display": [false]}
+],
+"blocks":[
+{"source": "Ta có:\n\\[\nx = 1\n\n- 2\n\\]\nVậy.", "blocks": ["p:Ta có:", "math:x = 1\n\n- 2", "p:Vậy."]},
+{"source": "$$a$$, với b", "blocks": ["math:a", "p:, với b"]},
+{"source": "- Một:\n   $$\n   x\n   $$\n- Hai", "blocks": ["li:Một:", "math:x", "li:Hai"]},
+{"source": "```\n$$a$$\n```\n\\[ x + ", "blocks": ["code:$$a$$", "p:\\[ x +"]}
+],
+"rows":[
+{"row": "| A | $5 | $6 |", "cells": ["A", "$5", "$6"]},
+{"row": "| A | 5$ | 6$ |", "cells": ["A", "5$", "6$"]},
+{"row": "| $P(A | B)$ | 1 |", "cells": ["$P(A \\vert  B)$", "1"]},
+{"row": "| \\(\\ln|x| + C\\) | $\\|v\\|$ |b|", "cells": ["\\(\\ln\\vert x\\vert  + C\\)", "$\\vert v\\vert $", "b"]}
+]
+}
