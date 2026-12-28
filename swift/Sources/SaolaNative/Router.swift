@@ -7,6 +7,8 @@ public struct SaolaRoute: Hashable, Sendable {
     public let query: [String: String]
     public let path: String
     public let fragment: String
+    /// Tăng mỗi lần mở lại đúng trang đang xem: màn dựng mới từ đầu.
+    var visit = 0
 
     public init(
         _ name: String,
@@ -24,6 +26,11 @@ public struct SaolaRoute: Hashable, Sendable {
 
     public init(_ name: String, _ params: [String: String]) {
         self.init(name, params: params)
+    }
+
+    func isSamePage(as other: SaolaRoute?) -> Bool {
+        guard let other else { return false }
+        return name == other.name && params == other.params && query == other.query && fragment == other.fragment
     }
 
     public func toSaolaValue() -> SaolaValue {
@@ -197,7 +204,12 @@ public final class SaolaRouter: ObservableObject {
         }
     }
 
+    /// Màn đang hiện. Không dùng `currentRoute`: nút back của hệ thống đổi thẳng `path`.
+    private var shown: SaolaRoute? { path.last ?? rootRoute ?? initialRoute }
+
+    /// Liên kết tới đúng trang đang mở thì tải lại trang tại chỗ, không thêm lịch sử, như trình duyệt.
     private func push(_ route: SaolaRoute) {
+        if route.isSamePage(as: shown) { return replaceCurrent(route) }
         let prev = currentRoute ?? initialRoute
         for g in beforeGuards where !g.fn(route, prev) { return }
         path.append(route)
@@ -205,7 +217,9 @@ public final class SaolaRouter: ObservableObject {
         for h in afterHooks { h.fn(route, prev) }
     }
 
-    private func replaceCurrent(_ route: SaolaRoute) {
+    private func replaceCurrent(_ target: SaolaRoute) {
+        var route = target
+        if let shown, route.isSamePage(as: shown) { route.visit = shown.visit + 1 }
         let prev = currentRoute ?? initialRoute
         for g in beforeGuards where !g.fn(route, prev) { return }
         if path.isEmpty {
@@ -287,12 +301,12 @@ public struct SaolaRoot: View {
         let root = router.rootRoute ?? initial
         return NavigationStack(path: $router.path) {
             screen(root)
-                .id(root.name)
+                .id("\(root.name)#\(root.visit)")
                 .navigationDestination(for: SaolaRoute.self) { route in
                     #if os(iOS)
-                    screen(route).environment(\.saolaCanGoBack, true).saolaSwipeBack()
+                    screen(route).id(route.visit).environment(\.saolaCanGoBack, true).saolaSwipeBack()
                     #else
-                    screen(route).environment(\.saolaCanGoBack, true)
+                    screen(route).id(route.visit).environment(\.saolaCanGoBack, true)
                     #endif
                 }
         }

@@ -102,7 +102,12 @@ data class SaolaRoute(
     val query: Map<String, String> = emptyMap(),
     val path: String = "",
     val fragment: String = "",
+    /** Tăng mỗi lần mở lại đúng trang đang xem: màn dựng mới từ đầu. */
+    internal val visit: Int = 0,
 ) {
+    internal fun isSamePage(other: SaolaRoute?): Boolean =
+        other != null && name == other.name && params == other.params && query == other.query && fragment == other.fragment
+
     fun toSaolaValue(): SaolaValue {
         val p = LinkedHashMap<String, SaolaValue>()
         for (k in params.keys.sorted()) p[k] = SaolaValue.Str(params[k]!!)
@@ -151,27 +156,33 @@ object SaolaRouter {
     fun go(name: String, params: SaolaValue = SaolaValue.Null) {
         if (openFile(name, params)) return
         val route = resolveRoute(name, params, allowPathMatch = false)
-        val prev = currentRoute ?: initialRoute
-        for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
-        path.add(route)
-        currentRoute = route
-        for ((_, h) in afterHooks.toList()) h(route, prev)
+        push(route)
     }
 
     fun navigate(target: String, params: SaolaValue = SaolaValue.Null) {
         if (openFile(target, params)) return
         val route = resolveRoute(target, params, allowPathMatch = true)
+        push(route)
+    }
+
+    fun replace(target: String, params: SaolaValue = SaolaValue.Null) {
+        if (openFile(target, params)) return
+        replaceCurrent(resolveRoute(target, params, allowPathMatch = true))
+    }
+
+    /** Liên kết tới đúng trang đang mở thì tải lại trang tại chỗ, không thêm lịch sử, như trình duyệt. */
+    private fun push(route: SaolaRoute) {
         val prev = currentRoute ?: initialRoute
+        if (route.isSamePage(prev)) return replaceCurrent(route)
         for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
         path.add(route)
         currentRoute = route
         for ((_, h) in afterHooks.toList()) h(route, prev)
     }
 
-    fun replace(target: String, params: SaolaValue = SaolaValue.Null) {
-        if (openFile(target, params)) return
-        val route = resolveRoute(target, params, allowPathMatch = true)
+    private fun replaceCurrent(target: SaolaRoute) {
         val prev = currentRoute ?: initialRoute
+        val route = if (prev != null && target.isSamePage(prev)) target.copy(visit = prev.visit + 1) else target
         for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
         if (path.isEmpty()) initialRoute = route else path[path.lastIndex] = route
         currentRoute = route
@@ -187,11 +198,7 @@ object SaolaRouter {
         if (t.isEmpty() || t == "#" || openFile(t)) return
         if (SaolaRoutes.isOwnSite(t) || t.startsWith("/")) {
             SaolaRoutes.match(t)?.let { route ->
-                val prev = currentRoute ?: initialRoute
-                for ((_, g) in beforeGuards.toList()) if (!g(route, prev)) return
-                path.add(route)
-                currentRoute = route
-                for ((_, h) in afterHooks.toList()) h(route, prev)
+                push(route)
                 return
             }
         }
@@ -271,7 +278,7 @@ fun SaolaRoot(initial: String, screen: @Composable (SaolaRoute) -> Unit) {
     if (SaolaRouter.currentRoute == null) SaolaRouter.setInitial(initial)
     val top = SaolaRouter.path.lastOrNull() ?: SaolaRouter.currentRoute ?: SaolaRoute(initial, path = SaolaRoutes.href(initial))
     BackHandler(enabled = SaolaRouter.path.isNotEmpty()) { SaolaRouter.back() }
-    key(top.name, top.path) { screen(top) }
+    key(top.name, top.path, top.visit) { screen(top) }
 }
 
 /**

@@ -76,6 +76,16 @@ class ContractTest {
         assertEquals(listOf("web.home->web.users.show", "web.users.show->web.users.show", "web.users.show->web.home"), transitions)
 
         unsubGuard(); unsubHook()
+
+        // liên kết tới đúng trang đang mở: tải lại tại chỗ, không thêm lịch sử
+        SaolaRouter.navigate("web.home")
+        assertTrue(SaolaRouter.path.isEmpty())
+        assertEquals(1, SaolaRouter.currentRoute?.visit)
+        SaolaRouter.navigate("/users/42")
+        SaolaRouter.navigate("/users/42")
+        assertEquals(listOf(1), SaolaRouter.path.map { it.visit })
+        SaolaRouter.navigate("/users/43")
+        assertEquals(2, SaolaRouter.path.size)
     }
 
     @Test fun wireProtocolEnvelopeSyncAndServerValidationError() = runTest {

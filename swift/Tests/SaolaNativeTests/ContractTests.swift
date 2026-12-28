@@ -78,6 +78,20 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(transitions.value, ["web.home->web.users.show", "web.users.show->web.users.show", "web.users.show->web.home"])
 
         unsubGuard(); unsubHook()
+
+        // liên kết tới đúng trang đang mở: tải lại tại chỗ, không thêm lịch sử
+        SaolaRouter.navigate("web.home")
+        XCTAssertTrue(SaolaRouter.shared.path.isEmpty)
+        XCTAssertEqual(SaolaRouter.shared.rootRoute?.visit, 1)
+        SaolaRouter.navigate("/users/42")
+        SaolaRouter.navigate("/users/42")
+        XCTAssertEqual(SaolaRouter.shared.path.map(\.visit), [1])
+        SaolaRouter.navigate("/users/43")
+        XCTAssertEqual(SaolaRouter.shared.path.count, 2)
+        // nút back của hệ thống đổi thẳng `path`: trang vừa rời đi không còn là trang đang mở
+        SaolaRouter.shared.path.removeLast()
+        SaolaRouter.navigate("/users/43")
+        XCTAssertEqual(SaolaRouter.shared.path.count, 2)
     }
 
     func testWireProtocolEnvelopeSyncAndServerValidationError() async throws {
