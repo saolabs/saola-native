@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.13 - 2026-12-29
 
 - Thêm (iOS/macOS/Android): `data-native-markdown` vẽ công thức LaTeX, nhận cùng cú pháp với bản web (`\(…\)`, `$…$`, `\[…\]`, `$$…$$`): phân số, căn, chỉ số, tích phân, tổng, giới hạn, ma trận, `cases`, `aligned`, dấu mũ, khung. Trước đây hiện nguyên mã như `17 \times 23`. Công thức riêng dòng quá rộng thì cuộn ngang; lệnh chưa hỗ trợ hiện tên lệnh. Không thêm thư viện ngoài.
 - Sửa (Android): bảng Markdown hiện thành bảng thay vì các dòng `| a | b |` thô.
