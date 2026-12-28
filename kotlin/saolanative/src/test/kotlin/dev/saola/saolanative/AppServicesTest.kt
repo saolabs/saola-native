@@ -233,5 +233,10 @@ class AppServicesTest {
         SaolaApp.setSite(SaolaValue.obj("theme" to SaolaValue.obj("name" to SaolaValue.Str("default"))))
         assertEquals(SaolaValue.Str("Saved"), SaolaApp.shared("flash.msg"))
         assertEquals(SaolaValue.Str("default"), SaolaApp.site("theme.name"))
+
+        // Compose phải biết ai đã đọc, để vẽ lại khi dữ liệu server về
+        var reads = 0
+        androidx.compose.runtime.snapshots.Snapshot.observe(readObserver = { reads++ }) { SaolaApp.site("theme"); SaolaApp.shared("flash") }
+        assertEquals(2, reads)
     }
 }

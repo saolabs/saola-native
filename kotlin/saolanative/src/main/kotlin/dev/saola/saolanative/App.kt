@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.TimeZone
 
@@ -37,8 +38,9 @@ object SaolaApp {
     @Volatile var timeZone: TimeZone = TimeZone.getDefault()
 
     private val stateLock = Any()
-    private var sharedData: SaolaValue = SaolaValue.Obj(LinkedHashMap())
-    private var siteData: SaolaValue = SaolaValue.Obj(LinkedHashMap())
+    // Snapshot state: phần giao diện vẽ trước khi dữ liệu server về phải được vẽ lại
+    private var sharedData by mutableStateOf<SaolaValue>(SaolaValue.Obj(LinkedHashMap()))
+    private var siteData by mutableStateOf<SaolaValue>(SaolaValue.Obj(LinkedHashMap()))
 
     val logger = SaolaLogger()
     val event = SaolaEvent()

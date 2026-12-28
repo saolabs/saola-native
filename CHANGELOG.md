@@ -6,6 +6,7 @@
 - Sửa (Android): bảng Markdown hiện thành bảng thay vì các dòng `| a | b |` thô.
 - Sửa (iOS/macOS/Android): dấu `|` trong công thức ở ô bảng, như `\(\ln|x|\)`, không còn cắt ô làm đôi.
 - Sửa (iOS/macOS/Android): liên kết tới đúng trang đang mở nay tải lại trang tại chỗ, như trình duyệt. Trước đây `<a href>` đẩy thêm một màn trùng (hiện nút quay lại), còn mục điều hướng (`replace`) bấm vào không thấy gì.
+- Sửa (Android): phần giao diện vẽ trước khi `__site`/`App.shared` về từ máy chủ nay được vẽ lại. Trước đây logo và tên website trong ngăn kéo có thể trống tới lần mở app sau.
 
 ## 0.4.12 - 2026-12-28
 
