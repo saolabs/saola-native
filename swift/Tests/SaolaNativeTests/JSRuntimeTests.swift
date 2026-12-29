@@ -22,13 +22,18 @@ final class JSRuntimeTests: XCTestCase {
         XCTAssertEqual(s(try m(JS2.arr([.num(10), .num(9), .num(1)]), "sort")), "1,10,9")
     }
 
-    /// Module app nhập `{ app, auth, AuthService }` từ `@saolabs/client`.
+    /// Module app nhập `{ app, auth, AuthService, href, go, text, trans }` từ `@saolabs/client`.
     func testClientExportsBesideApp() throws {
         let app = try JS2.global("app")
         XCTAssertEqual(try JS2.typeOf(app), "function")
         XCTAssertTrue(JS2.truthy(try m(app, "has", .str("Auth"))))
         XCTAssertFalse(JS2.truthy(try m(app, "has", .str("Nope"))))
         XCTAssertFalse(JS2.truthy(try m(try JS2.call(try JS2.global("auth"), []), "check")))
+        XCTAssertEqual(try JS2.typeOf(try JS2.global("go")), "function")
+        for (service, name) in [("Router", "href"), ("Helper", "text"), ("Helper", "trans")] {
+            let own = try JS2.call(try JS2.global(name), [.str("no.such.key")])
+            XCTAssertEqual(s(own), s(try m(try JS2.get(try JS2.global("App"), service), name, .str("no.such.key"))), name)
+        }
     }
 
     func testHostConstructorsKeepTheirMethods() throws {

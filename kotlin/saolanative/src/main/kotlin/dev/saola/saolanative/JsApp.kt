@@ -154,7 +154,7 @@ internal object JSApp {
         return JSVal.obj(app)
     }
 
-    /** Export khác của `@saolabs/client` mà module app hay nhập: `app(tên?)`, `app.has`, `auth()`, `AuthService`. */
+    /** Export khác của `@saolabs/client` mà module app hay nhập: `app(tên?)`, `app.has`, `auth()`, `AuthService`, `href`, `go`, `text`, `trans`. */
     fun installClientExports(app: JSVal) {
         val services = (app as JSVal.Obj).o
         val service = JS2.fn("app") { _, a ->
@@ -163,6 +163,9 @@ internal object JSApp {
         (service as JSVal.Obj).o.props["has"] = fnv("has") { a -> JSVal.bool(services.getOwn(s(a, 0)) != null) }.second
         JS2.globals["app"] = service
         JS2.globals["auth"] = JS2.fn("auth") { _, _ -> services.getOwn("Auth") ?: unit }
+        for ((service, name) in listOf("Router" to "href", "Router" to "go", "Helper" to "text", "Helper" to "trans")) {
+            (services.getOwn(service) as? JSVal.Obj)?.o?.getOwn(name)?.let { JS2.globals[name] = it }
+        }
         // phiên native dùng token, không đồng bộ theo ảnh chụp phiên của server như web
         JS2.globals["AuthService"] = obj(fnv("isSnapshot") { _ -> JSVal.bool(false) })
     }

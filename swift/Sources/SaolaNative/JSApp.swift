@@ -167,7 +167,7 @@ extension JS2 {
         return .obj(app)
     }
 
-    /// Các export khác của `@saolabs/client` mà module app hay nhập: `app(tên?)`, `app.has`, `auth()`, `AuthService`.
+    /// Các export khác của `@saolabs/client` mà module app hay nhập: `app(tên?)`, `app.has`, `auth()`, `AuthService`, `href`, `go`, `text`, `trans`.
     static func installClientExports(_ app: JSVal) {
         guard case .obj(let services) = app else { return }
         let service = fn("app") { _, a in
@@ -177,6 +177,9 @@ extension JS2 {
         if case .obj(let f) = service { f.props["has"] = fnv("has") { a in .bool(services.getOwn(try str(arg(a, 0))) != nil) } }
         globals["app"] = service
         globals["auth"] = fn("auth") { _, _ in services.getOwn("Auth") ?? .undefined }
+        for (service, name) in [("Router", "href"), ("Router", "go"), ("Helper", "text"), ("Helper", "trans")] {
+            if case .obj(let s)? = services.getOwn(service) { globals[name] = s.getOwn(name) }
+        }
         // phiên native dùng token, không đồng bộ theo ảnh chụp phiên của server như web
         globals["AuthService"] = obj([("isSnapshot", fnv("isSnapshot") { _ in .bool(false) })])
     }
