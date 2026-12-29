@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.14 - 2026-12-29
 
 - Thêm (iOS/macOS/Android): tệp `.ts` nhập được `href`, `go`, `text`, `trans` từ `@saolabs/client`, cùng hàm của `App.Router` và `App.Helper`.
 
