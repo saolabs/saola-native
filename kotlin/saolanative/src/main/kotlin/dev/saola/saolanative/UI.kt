@@ -136,6 +136,7 @@ object SaolaRouter {
 
     fun setInitial(name: String) {
         val r = SaolaRoute(SaolaRoutes.name(name), path = SaolaRoutes.href(name))
+        SaolaRoutes.home = SaolaRoutes.context(name)
         initialRoute = r
         bootRoute = r
         if (path.isEmpty()) currentRoute = r
@@ -154,19 +155,19 @@ object SaolaRouter {
     }
 
     fun go(name: String, params: SaolaValue = SaolaValue.Null) {
-        if (openFile(name, params)) return
+        if (openOutside(name, params)) return
         val route = resolveRoute(name, params, allowPathMatch = false)
         push(route)
     }
 
     fun navigate(target: String, params: SaolaValue = SaolaValue.Null) {
-        if (openFile(target, params)) return
+        if (openOutside(target, params)) return
         val route = resolveRoute(target, params, allowPathMatch = true)
         push(route)
     }
 
     fun replace(target: String, params: SaolaValue = SaolaValue.Null) {
-        if (openFile(target, params)) return
+        if (openOutside(target, params)) return
         replaceCurrent(resolveRoute(target, params, allowPathMatch = true))
     }
 
@@ -195,7 +196,7 @@ object SaolaRouter {
      */
     fun open(link: String) {
         val t = link.trim()
-        if (t.isEmpty() || t == "#" || openFile(t)) return
+        if (t.isEmpty() || t == "#" || openOutside(t)) return
         if (SaolaRoutes.isOwnSite(t) || t.startsWith("/")) {
             SaolaRoutes.match(t)?.let { route ->
                 push(route)
@@ -215,9 +216,14 @@ object SaolaRouter {
         }
     }
 
-    /** Liên kết tới route `api` (tải tệp, xuất dữ liệu): app không có màn cho nó, trình duyệt ngoài app thì không có phiên đăng nhập. */
-    private fun openFile(target: String, params: SaolaValue = SaolaValue.Null): Boolean {
-        SaolaNative.openFile(SaolaRoutes.apiLink(target, params) ?: return false)
+    /**
+     * Đích app không có màn: route `api` (tải tệp, xuất dữ liệu) thì tải về kèm phiên đăng nhập rồi mở,
+     * trang của context khác (giới thiệu, điều khoản) thì mở bằng trình duyệt.
+     */
+    private fun openOutside(target: String, params: SaolaValue = SaolaValue.Null): Boolean {
+        val file = SaolaRoutes.apiLink(target, params)
+        if (file != null) SaolaNative.openFile(file)
+        else SaolaNative.openUrl(SaolaRoutes.webLink(target, params) ?: return false)
         return true
     }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.15 - 2026-12-31
+
+- Sửa (iOS/macOS/Android): liên kết tới trang của context khác trên cùng site (giới thiệu, điều khoản, chính sách) mở bằng trình duyệt, thay vì ra màn «Tính năng này chưa có trên ứng dụng».
+- Sửa (iOS/macOS/Android): hai context có cùng đường dẫn thì liên kết mở màn của app.
+
 ## 0.4.14 - 2026-12-29
 
 - Thêm (iOS/macOS/Android): tệp `.ts` nhập được `href`, `go`, `text`, `trans` từ `@saolabs/client`, cùng hàm của `App.Router` và `App.Helper`.

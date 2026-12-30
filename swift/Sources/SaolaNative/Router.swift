@@ -68,6 +68,7 @@ public final class SaolaRouter: ObservableObject {
     nonisolated public static func setInitial(_ name: String) {
         let resolvedPath = SaolaRoutes.href(name)
         let route = SaolaRoute(name, path: resolvedPath)
+        SaolaRoutes.home = SaolaRoutes.context(name)
         runOnMain {
             shared.bootRoute = route
             shared.initialRoute = route
@@ -105,13 +106,13 @@ public final class SaolaRouter: ObservableObject {
     }
 
     nonisolated public static func go(_ name: String, _ params: SaolaValue = .null) {
-        if openFile(name, params) { return }
+        if openOutside(name, params) { return }
         let route = resolveRoute(name, params: params, allowPathMatch: false)
         runOnMain { shared.push(route) }
     }
 
     nonisolated public static func navigate(_ target: String, _ params: SaolaValue = .null) {
-        if openFile(target, params) { return }
+        if openOutside(target, params) { return }
         let route = resolveRoute(target, params: params, allowPathMatch: true)
         runOnMain { shared.push(route) }
     }
@@ -121,7 +122,7 @@ public final class SaolaRouter: ObservableObject {
     @discardableResult
     nonisolated public static func handleInApp(_ link: String) -> Bool {
         let t = link.trimmingCharacters(in: .whitespaces)
-        if t.isEmpty || t == "#" { return false }
+        if t.isEmpty || t == "#" || SaolaRoutes.webLink(t) != nil { return false }
         if (SaolaRoutes.isOwnSite(t) || t.hasPrefix("/")), let matched = SaolaRoutes.match(t) {
             runOnMain { shared.push(matched) }
             return true
@@ -134,7 +135,7 @@ public final class SaolaRouter: ObservableObject {
     nonisolated public static func open(_ link: String) {
         let t = link.trimmingCharacters(in: .whitespaces)
         if t.isEmpty || t == "#" { return }
-        if openFile(t) || handleInApp(t) { return }
+        if openOutside(t) || handleInApp(t) { return }
         if let scheme = URL(string: t)?.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) {
             Task { _ = await SaolaNative.openUrl(t) }
         } else if t.hasPrefix("/") {
@@ -148,15 +149,21 @@ public final class SaolaRouter: ObservableObject {
     }
 
     nonisolated public static func replace(_ target: String, _ params: SaolaValue = .null) {
-        if openFile(target, params) { return }
+        if openOutside(target, params) { return }
         let route = resolveRoute(target, params: params, allowPathMatch: true)
         runOnMain { shared.replaceCurrent(route) }
     }
 
-    /// Liên kết tới route `api` (tải tệp, xuất dữ liệu): app không có màn cho nó, trình duyệt ngoài app thì không có phiên đăng nhập.
-    nonisolated private static func openFile(_ target: String, _ params: SaolaValue = .null) -> Bool {
-        guard let url = SaolaRoutes.apiLink(target, params) else { return false }
-        Task { await SaolaNative.openFile(url) }
+    /// Đích app không có màn: route `api` (tải tệp, xuất dữ liệu) thì tải về kèm phiên đăng nhập rồi mở,
+    /// trang của context khác (giới thiệu, điều khoản) thì mở bằng trình duyệt.
+    nonisolated private static func openOutside(_ target: String, _ params: SaolaValue = .null) -> Bool {
+        if let file = SaolaRoutes.apiLink(target, params) {
+            Task { await SaolaNative.openFile(file) }
+        } else if let page = SaolaRoutes.webLink(target, params) {
+            Task { _ = await SaolaNative.openUrl(page) }
+        } else {
+            return false
+        }
         return true
     }
 

@@ -29,6 +29,32 @@ final class OpenFileTests: XCTestCase {
         XCTAssertNil(SaolaRoutes.match(file), "màn của app không nhận route api")
     }
 
+    /// Trang của context khác (điều khoản) không có màn trong app: mở bằng trình duyệt, không đẩy màn «chưa có trên ứng dụng».
+    @MainActor
+    func testPagesOfOtherContextsOpenInTheBrowser() {
+        XCTAssertNil(SaolaRoutes.webLink("web.home.terms"), "chưa biết context của app")
+        SaolaRouter.reset()
+        SaolaRoutes.register([
+            "web.home": (context: "web", path: "/"),
+            "app.home": (context: "app", path: "/"),
+            "web.home.guide": (context: "web", path: "/guide/{topic}"),
+        ])
+        SaolaRouter.setInitial("app.home")
+
+        let terms = "https://api.test/terms.html"
+        for link in ["web.home.terms", "/terms.html", terms] { XCTAssertEqual(SaolaRoutes.webLink(link), terms, link) }
+        XCTAssertEqual(SaolaRoutes.webLink("/guide/a?x=1#y"), "https://api.test/guide/a?x=1#y")
+        XCTAssertEqual(SaolaRoutes.webLink("web.home.guide", ["topic": "a"]), "https://api.test/guide/a")
+        for own in ["app.home", "/", "https://api.test/", "/gioi-thieu", "api.files.download", "https://khac.test/terms.html", "khong.co"] {
+            XCTAssertNil(SaolaRoutes.webLink(own), own)
+        }
+        XCTAssertEqual(SaolaRoutes.match("/")?.name, "app.home", "hai context cùng đường dẫn: màn của app thắng")
+        XCTAssertFalse(SaolaRouter.handleInApp(terms), "để trình duyệt mở")
+        XCTAssertTrue(SaolaRouter.shared.path.isEmpty)
+        XCTAssertTrue(SaolaRouter.handleInApp("/gioi-thieu"))
+        XCTAssertEqual(SaolaRouter.shared.currentRoute?.name, "app.page")
+    }
+
     func testFetchFileSendsTheTokenRefreshesOnceAndReportsTheServerMessage() async throws {
         SaolaAuth.store.save(SaolaTokens(access: "cu", refresh: "R1"))
         Stub.handler = { r in

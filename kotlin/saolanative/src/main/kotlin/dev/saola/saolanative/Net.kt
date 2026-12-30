@@ -26,6 +26,8 @@ import javax.crypto.spec.GCMParameterSpec
 /** Bảng route theo tên (hợp đồng `docs/URL_AND_ROUTE_RULES.md`): view chỉ gọi `href("tên", params)`. */
 object SaolaRoutes {
     @Volatile var apiURL = ""
+    /** Context của app (của route khởi động): chỉ route thuộc context này có màn. */
+    @Volatile internal var home = ""
     private val lock = Any()
     private val table = HashMap<String, Pair<String, String>>()
     private val order = ArrayList<String>()
@@ -42,6 +44,7 @@ object SaolaRoutes {
     internal fun reset() {
         synchronized(lock) {
             apiURL = ""
+            home = ""
             table.clear()
             order.clear()
         }
@@ -88,17 +91,35 @@ object SaolaRoutes {
         return if (target.startsWith("/")) apiURL + target else target
     }
 
+    internal fun context(name: String): String = name(name).let { key -> synchronized(lock) { table[key]?.first } } ?: ""
+
+    /**
+     * Địa chỉ web khi `target` là trang thuộc context khác của site (giới thiệu, điều khoản): app không có màn cho nó.
+     * ponytail: mọi context cùng một địa chỉ `apiURL`; site chia context theo tên miền thì cần địa chỉ riêng trong bảng route.
+     */
+    internal fun webLink(target: String, params: SaolaValue = SaolaValue.Null): String? {
+        if (home.isEmpty() || apiURL.isEmpty()) return null
+        val base = apiURL.trimEnd('/')
+        context(target).takeIf { it.isNotEmpty() }?.let { return if (it == home || it == "api") null else base + href(target, params) }
+        if (!target.startsWith("/") && !isOwnSite(target)) return null
+        if (context((match(target) ?: return null).name) == home) return null
+        return if (target.startsWith("/")) base + target else target
+    }
+
     private fun best(rawTarget: String, api: Boolean): Pair<Int, SaolaRoute>? {
         val (rawPath, query, fragment) = parseLocation(rawTarget)
         val normPath = normalizePath(rawPath)
         val snapshot = synchronized(lock) { order.mapNotNull { n -> table[n]?.let { Triple(n, it.first, it.second) } } }
         var bestScore = Int.MIN_VALUE
         var bestRoute: SaolaRoute? = null
+        var bestHome = false
         for ((name, context, pattern) in snapshot) {
             if ((context == "api") != api) continue
             val m = matchPattern(pattern, normPath) ?: continue
-            if (bestRoute == null || m.first > bestScore) {
+            // hai context cùng đường dẫn: màn của app thắng
+            if (bestRoute == null || m.first > bestScore || (m.first == bestScore && context == home && !bestHome)) {
                 bestScore = m.first
+                bestHome = context == home
                 bestRoute = SaolaRoute(name, params = m.second, query = query, path = normPath, fragment = fragment)
             }
         }

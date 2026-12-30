@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 /// Hỗ trợ tham số `{param}`, `{param?}`, query `?a=b`, `#hash` và khớp đường dẫn `match(_:)`.
 public enum SaolaRoutes {
     nonisolated(unsafe) public static var apiURL = ""
+    /// Context của app (của route khởi động): chỉ route thuộc context này có màn.
+    nonisolated(unsafe) static var home = ""
     nonisolated(unsafe) private static var table: [String: (context: String, path: String)] = [:]
     nonisolated(unsafe) private static var order: [String] = []
     private static let lock = NSLock()
@@ -21,6 +23,7 @@ public enum SaolaRoutes {
     static func reset() {
         lock.withLock {
             apiURL = ""
+            home = ""
             table.removeAll()
             order.removeAll()
         }
@@ -86,6 +89,22 @@ public enum SaolaRoutes {
         return target.hasPrefix("/") ? apiURL + target : target
     }
 
+    static func context(_ name: String) -> String {
+        let key = self.name(name)
+        return lock.withLock { table[key]?.context } ?? ""
+    }
+
+    /// Địa chỉ web khi `target` là trang thuộc context khác của site (giới thiệu, điều khoản): app không có màn cho nó.
+    /// ponytail: mọi context cùng một địa chỉ `apiURL`; site chia context theo tên miền thì cần địa chỉ riêng trong bảng route.
+    static func webLink(_ target: String, _ params: SaolaValue = .null) -> String? {
+        guard !home.isEmpty, !apiURL.isEmpty else { return nil }
+        let base = apiURL.hasSuffix("/") ? String(apiURL.dropLast()) : apiURL
+        let own = context(target)
+        if !own.isEmpty { return own == home || own == "api" ? nil : base + href(target, params) }
+        guard target.hasPrefix("/") || isOwnSite(target), let found = match(target), context(found.name) != home else { return nil }
+        return target.hasPrefix("/") ? base + target : target
+    }
+
     private static func best(_ rawTarget: String, api: Bool) -> (score: Int, route: SaolaRoute)? {
         let parsed = parseLocation(rawTarget)
         let normPath = normalizePath(parsed.path)
@@ -93,10 +112,13 @@ public enum SaolaRoutes {
             order.compactMap { n in table[n].map { (n, $0.context, $0.path) } }
         }
         var best: (score: Int, route: SaolaRoute)?
+        var bestHome = false
         for entry in snapshot {
             if (entry.context == "api") != api { continue }
             guard let (score, params) = matchPattern(entry.path, against: normPath) else { continue }
-            if best == nil || score > best!.score {
+            // hai context cùng đường dẫn: màn của app thắng
+            if best == nil || score > best!.score || (score == best!.score && entry.context == home && !bestHome) {
+                bestHome = entry.context == home
                 best = (score, SaolaRoute(entry.name, params: params, query: parsed.query, path: normPath, fragment: parsed.fragment))
             }
         }

@@ -201,11 +201,11 @@ internal fun SaolaNative.status(context: Context): SaolaValue {
 }
 
 internal fun SaolaNative.openUrl(address: String): SaolaValue {
+    val current = screen() ?: return fail("Không mở được liên kết.")
     // đường dẫn `/x` mở trên site của app (như SaolaRouter)
     val url = Uri.parse(if (address.startsWith("/") && !address.startsWith("//")) SaolaRoutes.apiURL.trimEnd('/') + address else address)
     // chỉ các scheme vô hại: chuỗi từ script không được mở tệp hay app tuỳ ý
     if (url.scheme?.lowercase() !in listOf("http", "https", "mailto", "tel")) return fail("Chỉ mở được liên kết http, https, mailto, tel.")
-    val current = screen() ?: return fail("Không mở được liên kết.")
     return try {
         current.startActivity(Intent(Intent.ACTION_VIEW, url))
         ok()

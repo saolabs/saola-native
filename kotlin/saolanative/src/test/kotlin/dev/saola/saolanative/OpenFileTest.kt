@@ -37,6 +37,31 @@ class OpenFileTest {
         assertTrue("không đẩy màn nào cho tệp", SaolaRouter.path.isEmpty())
     }
 
+    /** Trang của context khác (điều khoản) không có màn trong app: mở bằng trình duyệt, không đẩy màn «chưa có trên ứng dụng». */
+    @Test fun pagesOfOtherContextsOpenInTheBrowser() {
+        assertNull("chưa biết context của app", SaolaRoutes.webLink("web.home.terms"))
+        SaolaRouter.reset()
+        SaolaRoutes.register(mapOf("web.home" to ("web" to "/"), "app.home" to ("app" to "/"), "web.home.guide" to ("web" to "/guide/{topic}")))
+        SaolaRouter.setInitial("app.home")
+
+        val terms = "https://api.test/terms.html"
+        for (link in listOf("web.home.terms", "/terms.html", terms)) assertEquals(link, terms, SaolaRoutes.webLink(link))
+        assertEquals("https://api.test/guide/a?x=1#y", SaolaRoutes.webLink("/guide/a?x=1#y"))
+        assertEquals("https://api.test/guide/a", SaolaRoutes.webLink("web.home.guide", SaolaValue.parse("""{"topic":"a"}""")))
+        for (own in listOf("app.home", "/", "https://api.test/", "/gioi-thieu", "api.files.download", "https://khac.test/terms.html", "khong.co")) {
+            assertNull(own, SaolaRoutes.webLink(own))
+        }
+        assertEquals("hai context cùng đường dẫn: màn của app thắng", "app.home", SaolaRoutes.match("/")?.name)
+        SaolaRouter.go("web.home.terms")
+        SaolaRouter.navigate("/terms.html")
+        SaolaRouter.replace("web.home.terms")
+        SaolaRouter.open(terms)
+        assertTrue("không đẩy màn nào", SaolaRouter.path.isEmpty())
+        assertEquals("app.home", SaolaRouter.currentRoute?.name)
+        SaolaRouter.open("/gioi-thieu")
+        assertEquals("app.page", SaolaRouter.currentRoute?.name)
+    }
+
     @Test fun fetchFileSendsTheTokenRefreshesOnceAndReportsTheServerMessage() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/files") { x ->
