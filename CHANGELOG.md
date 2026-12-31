@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.16 - 2026-12-31
+
+- Thêm (iOS 26+): `SaolaRoot` bọc `NavigationStack` trong `UITabBarController` gốc của hệ thống (`SaolaNativeTabHost`, `SaolaTabBarState`), giữ một thanh tab xuyên suốt các lần chuyển route (`SaolaRouter.replace`) để hiệu ứng giọt nước kính lỏng (Liquid Glass) chạy mượt.
+
 ## 0.4.15 - 2026-12-31
 
 - Sửa (iOS/macOS/Android): liên kết tới trang của context khác trên cùng site (giới thiệu, điều khoản, chính sách) mở bằng trình duyệt, thay vì ra màn «Tính năng này chưa có trên ứng dụng».
