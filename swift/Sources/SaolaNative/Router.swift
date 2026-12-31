@@ -306,7 +306,7 @@ public struct SaolaRoot: View {
     public var body: some View {
         let _ = appState.authRevision + appState.localeRevision
         let root = router.rootRoute ?? initial
-        return NavigationStack(path: $router.path) {
+        let nav = NavigationStack(path: $router.path) {
             screen(root)
                 .id("\(root.name)#\(root.visit)")
                 .navigationDestination(for: SaolaRoute.self) { route in
@@ -318,5 +318,18 @@ public struct SaolaRoot: View {
                 }
         }
         .environment(\.saolaInsideRoot, true)
+
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            SaolaNativeTabHost {
+                nav.environment(\.saolaHasNativeTabHost, true)
+            }
+            .ignoresSafeArea()
+        } else {
+            nav
+        }
+        #else
+        nav
+        #endif
     }
 }
