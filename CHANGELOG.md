@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.19 - 2027-01-01
 
 - Sửa (iOS/macOS/Android): máy chủ bỏ phiên đã lưu (đổi mật khẩu, đăng xuất mọi thiết bị) thì lời gọi đọc được gửi lại như khách. Trước đây app mở ra thiếu dữ liệu công khai và báo «Unauthorized» tới khi mở lại. Lời gọi ghi vẫn báo 401.
 - Sửa (iOS/macOS/Android): `fetch` trong tệp `.ts` gặp 401 thì đổi token rồi gửi lại một lần, như `App.Http`.
