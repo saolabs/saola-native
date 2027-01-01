@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.18 - 2027-01-01
+
+- Sửa (iOS/macOS): tiêu đề trong `data-native-markdown` dùng cùng họ phông với đoạn văn quanh nó; trước đây luôn là phông hệ thống. Cỡ tính theo cỡ chữ của đoạn văn: `#` 1,45 lần, `##` 1,25, `###` 1,08, cấp nhỏ hơn bằng đoạn văn; tiêu đề dài hơn một dòng không còn thưa theo dãn dòng của đoạn văn. Trước iOS 26/macOS 26, SwiftUI không cho phóng cỡ phông sẵn có, nên tiêu đề bằng cỡ đoạn văn và chỉ đậm hơn.
+- Sửa (Android): tiêu đề trong `data-native-markdown` cũng tính theo cỡ và phông của đoạn văn quanh nó, cùng các tỉ lệ trên. Trước đây `##` trở xuống luôn là 16sp và giãn chữ theo kiểu Material.
+
 ## 0.4.17 - 2027-01-01
 
 - Bảo mật (iOS/macOS/Android): `App.Auth.oauth` tạo một `state` bí mật cho mỗi lượt, gửi kèm route bắt đầu và lúc đổi vé, như bản Tauri. Máy chủ lưu `state` cùng vé thì vé bị app khác khai trùng scheme bắt được không mở được phiên.
