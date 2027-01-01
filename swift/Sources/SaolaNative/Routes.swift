@@ -244,12 +244,24 @@ public enum SaolaHttp {
         timeout: TimeInterval = 10,
         raw: (data: Data, type: String)? = nil
     ) async throws -> SaolaValue {
+        let sent = tokens(for: url)
         do {
             return try await send(method, url, body, bearer: true, headers: headers, timeout: timeout, raw: raw).data
-        } catch let failure as Failure where failure.status == 401 && isAPI(url) && SaolaAuth.store.load()?.refresh != nil {
-            guard await SaolaAuth.refresh() else { throw failure }
+        } catch let failure as Failure where failure.status == 401 {
+            guard await resends(method, sent: sent) else { throw failure }
             return try await send(method, url, body, bearer: true, headers: headers, timeout: timeout, raw: raw).data
         }
+    }
+
+    /// Token gửi kèm một yêu cầu tới `url`.
+    static func tokens(for url: String) -> SaolaTokens? { isAPI(url) ? SaolaAuth.store.load() : nil }
+
+    /// Yêu cầu gửi kèm `sent` bị trả 401: có gửi lại một lần không. Đổi được token thì có. Máy chủ đã bỏ phiên (đổi mật khẩu,
+    /// đăng xuất mọi thiết bị) thì lời gọi đọc gửi lại như khách, để trang công khai vẫn hiện; lời gọi ghi thì không.
+    static func resends(_ method: String, sent: SaolaTokens?) async -> Bool {
+        guard sent != nil else { return false }
+        if await SaolaAuth.refresh() { return true }
+        return ["GET", "HEAD"].contains(method.uppercased()) && SaolaAuth.store.load() == nil
     }
 
     /// Thân `multipart/form-data` gồm các trường chữ và một tệp.
@@ -280,10 +292,11 @@ public enum SaolaHttp {
     /// Gọi trang theo giao thức phong bì `{ data, view?, auth?, i18n? }` của Saola server.
     public static func fetchPage(_ url: String, headers: [String: String] = [:], timeout: TimeInterval = 10) async throws -> SaolaValue {
         let reply: (data: SaolaValue, response: HTTPURLResponse?)
+        let sent = tokens(for: url)
         do {
             reply = try await send("GET", url, .null, bearer: true, headers: headers, timeout: timeout)
-        } catch let failure as Failure where failure.status == 401 && isAPI(url) && SaolaAuth.store.load()?.refresh != nil {
-            guard await SaolaAuth.refresh() else { throw failure }
+        } catch let failure as Failure where failure.status == 401 {
+            guard await resends("GET", sent: sent) else { throw failure }
             reply = try await send("GET", url, .null, bearer: true, headers: headers, timeout: timeout)
         }
         let payload = reply.data

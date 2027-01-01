@@ -291,14 +291,28 @@ object SaolaHttp {
         body: SaolaValue = SaolaValue.Null,
         headers: Map<String, String> = emptyMap(),
         raw: Pair<ByteArray, String>? = null,
-    ): SaolaValue =
-        try {
+    ): SaolaValue {
+        val sent = tokensFor(url)
+        return try {
             send(method, url, body, bearer = true, extraHeaders = headers, raw = raw)
         } catch (f: SaolaHttpFailure) {
-            if (f.status == 401 && isApi(url) && SaolaAuth.store.load()?.refresh != null && SaolaAuth.refresh()) {
-                send(method, url, body, bearer = true, extraHeaders = headers, raw = raw)
-            } else throw f
+            if (f.status != 401 || !resends(method, sent)) throw f
+            send(method, url, body, bearer = true, extraHeaders = headers, raw = raw)
         }
+    }
+
+    /** Token gửi kèm một yêu cầu tới `url`. */
+    internal fun tokensFor(url: String): SaolaTokens? = if (isApi(url)) SaolaAuth.store.load() else null
+
+    /**
+     * Yêu cầu gửi kèm `sent` bị trả 401: có gửi lại một lần không. Đổi được token thì có. Máy chủ đã bỏ phiên (đổi mật khẩu,
+     * đăng xuất mọi thiết bị) thì lời gọi đọc gửi lại như khách, để trang công khai vẫn hiện; lời gọi ghi thì không.
+     */
+    internal suspend fun resends(method: String, sent: SaolaTokens?): Boolean {
+        if (sent == null) return false
+        if (SaolaAuth.refresh()) return true
+        return method.uppercase() in setOf("GET", "HEAD") && SaolaAuth.store.load() == null
+    }
 
     /** Thân `multipart/form-data` gồm các trường chữ và một tệp. */
     internal fun multipart(fields: SaolaValue, field: String, file: java.io.File): Pair<ByteArray, String> {
@@ -379,13 +393,15 @@ object SaolaHttp {
     }
 
     /** GET một tệp vào chỗ `target` chọn theo header phản hồi. Token hết hạn thì làm mới rồi thử lại một lần, như `request`. */
-    internal suspend fun fetchFile(url: String, target: (HttpURLConnection) -> java.io.File): java.io.File =
-        try {
+    internal suspend fun fetchFile(url: String, target: (HttpURLConnection) -> java.io.File): java.io.File {
+        val sent = tokensFor(url)
+        return try {
             getFile(url, target)
         } catch (e: SaolaHttpFailure) {
-            if (e.status != 401 || !isApi(url) || SaolaAuth.store.load()?.refresh == null || !SaolaAuth.refresh()) throw e
+            if (e.status != 401 || !resends("GET", sent)) throw e
             getFile(url, target)
         }
+    }
 
     private suspend fun getFile(url: String, target: (HttpURLConnection) -> java.io.File): java.io.File = withContext(Dispatchers.IO) {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -764,7 +780,7 @@ object SaolaAuth {
                 isValidSnapshot(reply["auth"]) -> runCatching { sync(reply["auth"]) }
                 reply["user"] is SaolaValue.Obj -> runCatching { setUser(reply["user"], SaolaAuthChange.Source.SYNC) }
             }
-            true
+            store.load() != null // phiên bị bỏ thì câu trả lời trên là của khách
         } catch (f: SaolaHttpFailure) {
             if (f.status == 401) {
                 store.save(null)

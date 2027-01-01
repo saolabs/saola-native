@@ -106,6 +106,7 @@ final class SaolaTabController<Content: View>: UITabBarController, UITabBarContr
     private var currentIds: [String] = []
     private var currentItems: [SaolaNativeTabItem] = []
     private var placeholders: [UIViewController] = []
+    private var waiting: DispatchWorkItem?
 
     init(rootView: Content) {
         self.contentHost = UIHostingController(rootView: rootView)
@@ -150,6 +151,16 @@ final class SaolaTabController<Content: View>: UITabBarController, UITabBarContr
     }
 
     func apply(items: [SaolaNativeTabItem], tint: Color, visible: Bool) {
+        // Dời nội dung sang tab khác khi một bảng (đăng nhập, chọn tệp, hộp thoại) đang mở hay đang đóng thì màn vừa
+        // đẩy vào NavigationStack ra trống: chờ bảng đóng xong. Lần gọi sau thay lần đang chờ.
+        waiting?.cancel()
+        waiting = nil
+        if presentedViewController != nil {
+            let retry = DispatchWorkItem { [weak self] in self?.apply(items: items, tint: tint, visible: visible) }
+            waiting = retry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: retry)
+            return
+        }
         currentItems = items
         tabBar.tintColor = UIColor(tint)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Chưa phát hành
+
+- Sửa (iOS/macOS/Android): máy chủ bỏ phiên đã lưu (đổi mật khẩu, đăng xuất mọi thiết bị) thì lời gọi đọc được gửi lại như khách. Trước đây app mở ra thiếu dữ liệu công khai và báo «Unauthorized» tới khi mở lại. Lời gọi ghi vẫn báo 401.
+- Sửa (iOS/macOS/Android): `fetch` trong tệp `.ts` gặp 401 thì đổi token rồi gửi lại một lần, như `App.Http`.
+- Sửa (iOS 26+): chuyển sang màn thuộc tab khác ngay khi một bảng của hệ thống đang đóng (đăng nhập Google, chọn tệp) không còn ra màn trống. Thanh tab chờ bảng đóng xong rồi mới dời nội dung.
+
 ## 0.4.18 - 2027-01-01
 
 - Sửa (iOS/macOS): tiêu đề trong `data-native-markdown` dùng cùng họ phông với đoạn văn quanh nó; trước đây luôn là phông hệ thống. Cỡ tính theo cỡ chữ của đoạn văn: `#` 1,45 lần, `##` 1,25, `###` 1,08, cấp nhỏ hơn bằng đoạn văn; tiêu đề dài hơn một dòng không còn thưa theo dãn dòng của đoạn văn. Trước iOS 26/macOS 26, SwiftUI không cho phóng cỡ phông sẵn có, nên tiêu đề bằng cỡ đoạn văn và chỉ đậm hơn.

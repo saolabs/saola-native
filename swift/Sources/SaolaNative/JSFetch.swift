@@ -191,12 +191,17 @@ extension JS2 {
                 for (k, v) in SaolaApp.http.headersSnapshot() { req.setValue(v, forHTTPHeaderField: k) }
                 for (k, v) in h { req.setValue(v, forHTTPHeaderField: k) }
                 // Bearer thay cookie/CSRF (AGENTS.md): token không bao giờ nằm trong HTML/SSR, chỉ ở header gọi API
-                if SaolaHttp.isAPI(url), let tokens = SaolaAuth.store.load() { req.setValue("Bearer \(tokens.access)", forHTTPHeaderField: "Authorization") }
+                let sent = SaolaHttp.tokens(for: url)
+                if let sent { req.setValue("Bearer \(sent.access)", forHTTPHeaderField: "Authorization") }
                 // khách chưa đăng nhập đi bằng phiên cookie như web: trả lại cookie XSRF-TOKEN (quy ước Laravel, như axios)
                 else if SaolaHttp.isAPI(url), let xsrf = xsrfToken(SaolaHttp.session.configuration.httpCookieStorage?.cookies(for: u) ?? []) { req.setValue(xsrf, forHTTPHeaderField: "X-XSRF-TOKEN") }
                 req.httpBody = b
                 do {
-                    let (data, resp) = try await SaolaHttp.session.data(for: req)
+                    var (data, resp) = try await SaolaHttp.session.data(for: req)
+                    if (resp as? HTTPURLResponse)?.statusCode == 401, await SaolaHttp.resends(m, sent: sent) {
+                        req.setValue(SaolaAuth.store.load().map { "Bearer \($0.access)" }, forHTTPHeaderField: "Authorization")
+                        (data, resp) = try await SaolaHttp.session.data(for: req)
+                    }
                     let http = resp as? HTTPURLResponse
                     let hdrs = (http?.allHeaderFields ?? [:]).compactMap { k, v -> (String, String)? in
                         guard let k = k as? String, let v = v as? String else { return nil }

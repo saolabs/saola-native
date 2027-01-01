@@ -113,6 +113,40 @@ final class AuthTests: XCTestCase {
         XCTAssertEqual(Stub.seen.filter { $0.url!.path == "/api/auth/refresh" }.count, 1)
     }
 
+    /// Phiên bị máy chủ bỏ: lời gọi đọc gửi lại như khách (kể cả nhiều lời gọi cùng lúc), lời gọi ghi trả 401.
+    func testReadsAreResentAsAGuestOnceTheServerDropsTheSession() async throws {
+        Stub.handler = { req in req.url!.path == "/api/auth/refresh" || req.value(forHTTPHeaderField: "Authorization") != nil ? (401, "") : (200, "[1]") }
+        SaolaAuth.store.save(SaolaTokens(access: "old", refresh: "R1"))
+        async let a = SaolaHttp.get("https://api.test/api/todos")
+        async let b = SaolaHttp.fetchPage("https://api.test/api/page")
+        let (first, second) = try await (a, b)
+        XCTAssertEqual(first, .array([.number(1)]))
+        XCTAssertEqual(second, .array([.number(1)]))
+        XCTAssertNil(SaolaAuth.store.load())
+        SaolaAuth.store.save(SaolaTokens(access: "old", refresh: "R1"))
+        do { _ = try await SaolaHttp.request("POST", "https://api.test/api/todos"); XCTFail("phải ném 401") } catch let f as SaolaHttp.Failure { XCTAssertEqual(f.status, 401) }
+        XCTAssertNil(SaolaAuth.store.load())
+    }
+
+    /// `fetch` của module TS theo cùng luật.
+    @MainActor func testModuleFetchRefreshesARefusedTokenOnceOrDropsTheSession() async throws {
+        func status() async throws -> String {
+            try JS2.str(JS2.get(try await JS2.await(JS2.call(JS2.global("fetch"), [.str("/api/todos")])), "status"))
+        }
+        SaolaAuth.store.save(SaolaTokens(access: "old", refresh: "R1"))
+        Stub.handler = { req in
+            if req.url!.path == "/api/auth/refresh" { return (200, #"{"token":"new","refresh_token":"R2"}"#) }
+            return req.value(forHTTPHeaderField: "Authorization") == "Bearer new" ? (200, "[1]") : (401, "")
+        }
+        let renewed = try await status()
+        XCTAssertEqual(renewed, "200")
+        XCTAssertEqual(Stub.seen.filter { $0.url!.path == "/api/auth/refresh" }.count, 1)
+        Stub.handler = { req in req.url!.path == "/api/auth/refresh" || req.value(forHTTPHeaderField: "Authorization") != nil ? (401, "") : (200, "[1]") }
+        let guest = try await status()
+        XCTAssertEqual(guest, "200")
+        XCTAssertNil(SaolaAuth.store.load())
+    }
+
     func testAReplayedRefreshTokenSignsTheDeviceOut() async throws {
         SaolaAuth.store.save(SaolaTokens(access: "old", refresh: "R1"))
         Stub.handler = { req in req.url!.path == "/api/auth/refresh" ? (409, "") : (401, "") }

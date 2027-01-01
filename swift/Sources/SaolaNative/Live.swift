@@ -169,10 +169,11 @@ extension SaolaHttp {
 
     /// GET một tệp vào chỗ tạm. Token hết hạn thì làm mới rồi thử lại một lần, như `request`.
     static func fetchFile(_ url: String) async throws -> (file: URL, response: URLResponse) {
+        let sent = tokens(for: url)
         do {
             return try await getFile(url)
-        } catch let failure as Failure where failure.status == 401 && isAPI(url) && SaolaAuth.store.load()?.refresh != nil {
-            guard await SaolaAuth.refresh() else { throw failure }
+        } catch let failure as Failure where failure.status == 401 {
+            guard await resends("GET", sent: sent) else { throw failure }
             return try await getFile(url)
         }
     }

@@ -52,6 +52,46 @@ class JsFetchTest {
         }
     }
 
+    /** Token bị thu hồi trước hạn: đổi token rồi gửi lại. Phiên bị máy chủ bỏ: đọc lại như khách, ghi thì trả 401. */
+    @Test fun aRefusedTokenIsRefreshedOnceOrTheSessionIsDropped() = runBlocking {
+        val previous = SaolaHttp.transport
+        SaolaRoutes.apiURL = "http://api.test"
+        SaolaRoutes.register(mapOf("api.auth.token.refresh" to ("api" to "/api/auth/refresh")))
+        JSLoop.scope = this
+        suspend fun status(): String {
+            val p = (JS2.call(JS2.global("fetch"), listOf(JSVal.str("/api/x"))) as JSVal.Obj).o as JSPromise
+            var reply: JSVal? = null
+            p.then { reply = (it as? JSPromise.State.Fulfilled)?.v }
+            while (reply == null) yield()
+            return JS2.str(prop(reply!!, "status"))
+        }
+        try {
+            SaolaAuth.store = SaolaMemoryStore(SaolaTokens("old", "R1"))
+            var refreshed = 0
+            SaolaHttp.transport = SaolaTransport { _, url, headers, _ ->
+                if (url.endsWith("/api/auth/refresh")) { refreshed++; 200 to """{"token":"new","refresh_token":"R2"}""" }
+                else if (headers["Authorization"] == "Bearer new") 200 to "[1]" else 401 to ""
+            }
+            assertEquals("200", status())
+            assertEquals(1, refreshed)
+            SaolaHttp.transport = SaolaTransport { _, url, headers, _ ->
+                if (url.endsWith("/api/auth/refresh") || "Authorization" in headers) 401 to "" else 200 to "[1]"
+            }
+            assertEquals("200", status())
+            assertEquals(null, SaolaAuth.store.load())
+            SaolaAuth.store.save(SaolaTokens("old", "R1"))
+            assertEquals(SaolaValue.parse("[1]"), SaolaHttp.request("GET", "http://api.test/api/x"))
+            SaolaAuth.store.save(SaolaTokens("old", "R1"))
+            val refused = runCatching { SaolaHttp.request("POST", "http://api.test/api/x") }.exceptionOrNull() as SaolaHttpFailure
+            assertEquals(401, refused.status)
+            assertEquals(null, SaolaAuth.store.load())
+        } finally {
+            SaolaHttp.transport = previous
+            SaolaAuth.store = SaolaMemoryStore()
+            SaolaRoutes.apiURL = ""
+        }
+    }
+
     /** Mã dùng chung đọc lỗi từng field ở `error.response.data.errors`, như trên web. */
     @Test fun anHttpFailureReachesScriptsWithTheWebShape() = runBlocking {
         val previous = SaolaHttp.transport

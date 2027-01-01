@@ -253,7 +253,7 @@ public enum SaolaAuth {
             } else if case .object = reply["user"] {
                 try? setUser(reply["user"], source: .sync)
             }
-            return true
+            return store.load() != nil // phiên bị bỏ thì câu trả lời trên là của khách
         } catch let f as SaolaHttp.Failure where f.status == 401 {
             store.save(nil)
             logout()

@@ -119,11 +119,17 @@ private fun fetch(args: List<JSVal>): JSVal {
             headers["X-Saola-Client"] = "2"
             headers.putAll(SaolaApp.http.headersSnapshot())
             headers.putAll(own)
-            val tokens = if (SaolaHttp.isApi(url)) SaolaAuth.store.load() else null
+            val tokens = SaolaHttp.tokensFor(url)
             if (tokens != null) headers["Authorization"] = "Bearer ${tokens.access}"
             // khách chưa đăng nhập đi bằng phiên cookie như web: trả lại cookie XSRF-TOKEN (quy ước Laravel, như axios)
             else if (SaolaHttp.isApi(url)) SaolaHttp.xsrfToken(url)?.let { headers["X-XSRF-TOKEN"] = it }
-            out.resolve(responseObject(SaolaHttp.transport.fetch(method, url, headers, body), url))
+            var reply = SaolaHttp.transport.fetch(method, url, headers, body)
+            if (reply.status == 401 && SaolaHttp.resends(method, tokens)) {
+                headers.remove("Authorization")
+                SaolaAuth.store.load()?.let { headers["Authorization"] = "Bearer ${it.access}" }
+                reply = SaolaHttp.transport.fetch(method, url, headers, body)
+            }
+            out.resolve(responseObject(reply, url))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
