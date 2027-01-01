@@ -96,6 +96,21 @@ class AuthTest {
         assertEquals("Bearer A1", t.seen.last().third["Authorization"])
     }
 
+    @Test fun theOauthSecretGoesWithTheStartAddressAndTheTicket() = runTest {
+        SaolaRoutes.register(mapOf("web.auth.google.redirect" to ("web" to "/auth/google/redirect"), "api.auth.google.ticket" to ("api" to "/api/auth/google/ticket")))
+        val state = SaolaOAuth.newState()
+        // khuôn máy chủ nhận: 32–128 chữ và số, mỗi lượt một khác
+        assertTrue(state, Regex("[0-9a-f]{64}").matches(state)); assertFalse(state == SaolaOAuth.newState())
+        assertEquals(
+            "https://api.test/auth/google/redirect?app=1&next=%2Fa%20b&state=$state",
+            SaolaOAuth.address(SaolaRoutes.href("web.auth.google.redirect"), mapOf("next" to "/a b", "app" to "1", "state" to "doan-truoc"), state),
+        )
+        var sent = ""
+        SaolaHttp.transport = SaolaTransport { method, url, _, body -> sent = "$method $url $body"; 200 to "{}" }
+        SaolaOAuth.redeem("api.auth.google.ticket", "T1", state)
+        assertEquals("""POST https://api.test/api/auth/google/ticket {"state":"$state","ticket":"T1"}""", sent)
+    }
+
     @Test fun theTokenIsNeverSentToAnotherOrigin() = runTest {
         SaolaAuth.store.save(SaolaTokens("A1"))
         val t = Fake { _, _, _ -> 200 to "{}" }; SaolaHttp.transport = t

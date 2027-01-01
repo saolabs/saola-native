@@ -11,16 +11,19 @@ import AppKit
 ///
 /// Luồng: mở `start` (route `web`, thêm `query`) trong bảng đăng nhập → máy chủ xong việc thì chuyển về `scheme://…?ticket=…` →
 /// app đổi vé lấy phiên của chính nó bằng POST `exchange` (route `api`, một lần dùng) rồi nhận ảnh chụp `auth` như `App.Auth.client.login`.
+///
+/// Mỗi lượt có một `state` bí mật, gửi lúc mở `start` và lúc đổi vé, không bao giờ nằm trong liên kết trả về: máy chủ chỉ nhận vé kèm đúng
+/// `state` của lượt đó, nên vé rơi vào app khác cũng vô dụng.
 extension SaolaAuth {
     /// `false` khi người dùng đóng bảng đăng nhập; ném lỗi khi máy chủ từ chối vé.
     @MainActor
     public static func oauth(start: String, exchange: String, scheme: String, query: [String: String] = [:]) async throws -> Bool {
         let path = SaolaRoutes.href(start)
-        guard !path.isEmpty, !SaolaRoutes.apiURL.isEmpty, var parts = URLComponents(string: SaolaRoutes.apiURL + path) else {
+        guard !path.isEmpty, !SaolaRoutes.apiURL.isEmpty else {
             throw Failure(message: "route `\(start)` chưa đăng ký hoặc app chưa có địa chỉ máy chủ")
         }
-        if !query.isEmpty { parts.queryItems = query.keys.sorted().map { URLQueryItem(name: $0, value: query[$0]) } }
-        guard let url = parts.url else { throw Failure(message: "địa chỉ đăng nhập không hợp lệ") }
+        let state = newState()
+        guard let url = oauthAddress(path, query, state: state) else { throw Failure(message: "địa chỉ đăng nhập không hợp lệ") }
 
         let callback: URL? = try await withCheckedThrowingContinuation { (done: CheckedContinuation<URL?, Error>) in
             let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { result, error in
@@ -38,9 +41,27 @@ extension SaolaAuth {
         guard let ticket = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "ticket" })?.value, !ticket.isEmpty else {
             throw Failure(message: "đăng nhập không trả về vé")
         }
-        let reply = try await SaolaHttp.request("POST", try route(exchange), .object(["ticket": .string(ticket)]))
-        if isValidSnapshot(reply["auth"]) { try? sync(reply["auth"]) }
+        try await redeem(ticket, state: state, exchange: exchange)
         return true
+    }
+
+    /// 64 ký tự hex từ bộ sinh số ngẫu nhiên an toàn.
+    static func newState() -> String {
+        (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
+    }
+
+    static func oauthAddress(_ path: String, _ query: [String: String], state: String) -> URL? {
+        var parts = URLComponents(string: SaolaRoutes.apiURL + path)
+        let all = query.merging(["state": state]) { $1 }
+        parts?.queryItems = all.keys.sorted().map { URLQueryItem(name: $0, value: all[$0]) }
+        return parts?.url
+    }
+
+    /// Đổi vé lấy phiên; ném lỗi khi máy chủ từ chối.
+    @MainActor
+    static func redeem(_ ticket: String, state: String, exchange: String) async throws {
+        let reply = try await SaolaHttp.request("POST", try route(exchange), .object(["ticket": .string(ticket), "state": .string(state)]))
+        if isValidSnapshot(reply["auth"]) { try? sync(reply["auth"]) }
     }
 
     // ASWebAuthenticationSession và chỗ neo phải sống tới khi xong

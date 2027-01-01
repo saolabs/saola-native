@@ -64,6 +64,34 @@ final class AuthTests: XCTestCase {
         XCTAssertEqual(Stub.seen.last?.value(forHTTPHeaderField: "Authorization"), "Bearer A1")
     }
 
+    func testTheOauthSecretGoesWithTheStartAddressAndTheTicket() async throws {
+        SaolaRoutes.register([
+            "web.auth.google.redirect": (context: "web", path: "/auth/google/redirect"),
+            "api.auth.google.ticket": (context: "api", path: "/api/auth/google/ticket"),
+        ])
+        let state = SaolaAuth.newState()
+        // khuôn máy chủ nhận: 32–128 chữ và số, mỗi lượt một khác
+        XCTAssertNotNil(state.range(of: "^[0-9a-f]{64}$", options: .regularExpression), state)
+        XCTAssertNotEqual(state, SaolaAuth.newState())
+        let url = SaolaAuth.oauthAddress(SaolaRoutes.href("web.auth.google.redirect"), ["app": "1", "state": "doan-truoc"], state: state)
+        XCTAssertEqual(url?.absoluteString, "https://api.test/auth/google/redirect?app=1&state=\(state)")
+
+        nonisolated(unsafe) var sent = Data()
+        Stub.handler = { req in
+            // URLProtocol nhận thân dưới dạng luồng
+            if let stream = req.httpBodyStream {
+                stream.open()
+                var chunk = [UInt8](repeating: 0, count: 1024)
+                while case let n = stream.read(&chunk, maxLength: chunk.count), n > 0 { sent.append(contentsOf: chunk[..<n]) }
+                stream.close()
+            }
+            return (200, "{}")
+        }
+        try await SaolaAuth.redeem("T1", state: state, exchange: "api.auth.google.ticket")
+        XCTAssertEqual(Stub.seen.last?.url?.path, "/api/auth/google/ticket")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: sent) as? [String: String], ["ticket": "T1", "state": state])
+    }
+
     func testTheTokenIsNeverSentToAnotherOrigin() async throws {
         SaolaAuth.store.save(SaolaTokens(access: "A1"))
         Stub.handler = { _ in (200, "{}") }

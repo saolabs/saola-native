@@ -13,6 +13,9 @@ import kotlinx.coroutines.Dispatchers
  * Luồng như iOS: mở `start` (route `web`, thêm `query`) → máy chủ xong việc thì chuyển về `scheme://…?ticket=…` →
  * Activity (khai `launchMode="singleTask"` + intent-filter của scheme trong manifest) nhận liên kết qua `onNewIntent`
  * → app đổi vé lấy phiên bằng POST `exchange` rồi nhận ảnh chụp `auth`.
+ *
+ * App khác có thể khai cùng scheme và bắt được liên kết trả về. Vì vậy mỗi lượt có một `state` bí mật, gửi lúc mở `start` và lúc đổi vé,
+ * không bao giờ nằm trong liên kết: máy chủ chỉ nhận vé kèm đúng `state` của lượt đó.
  */
 object SaolaOAuth {
     private val main = Handler(Looper.getMainLooper())
@@ -22,22 +25,33 @@ object SaolaOAuth {
     suspend fun run(start: String, exchange: String, scheme: String, query: Map<String, String>): Boolean {
         val path = SaolaRoutes.href(start)
         if (path.isEmpty() || SaolaRoutes.apiURL.isEmpty()) throw SaolaHttpFailure(0, "route `$start` chưa đăng ký hoặc app chưa có địa chỉ máy chủ")
-        val builder = Uri.parse(SaolaRoutes.apiURL.trimEnd('/') + path).buildUpon()
-        query.toSortedMap().forEach { (k, v) -> builder.appendQueryParameter(k, v) }
+        val state = newState()
         val done = CompletableDeferred<Uri?>()
         pending = scheme to done
         try {
-            val opened = withContext(Dispatchers.Main) { SaolaNative.openUrl(builder.build().toString()) }
+            val opened = withContext(Dispatchers.Main) { SaolaNative.openUrl(address(path, query, state)) }
             if ((opened["ok"] as? SaolaValue.Bool)?.v != true) throw SaolaHttpFailure(0, "không mở được trình duyệt để đăng nhập")
             val link = done.await() ?: return false
             val ticket = link.getQueryParameter("ticket").orEmpty()
             if (ticket.isEmpty()) throw SaolaHttpFailure(0, "đăng nhập không trả về vé")
-            val reply = SaolaHttp.request("POST", SaolaAuth.route(exchange), SaolaValue.Obj(mapOf("ticket" to SaolaValue.Str(ticket))))
-            if (SaolaAuth.isValidSnapshot(reply["auth"])) runCatching { SaolaAuth.sync(reply["auth"]) }
+            redeem(exchange, ticket, state)
             return true
         } finally {
             pending = null
         }
+    }
+
+    /** 64 ký tự hex từ bộ sinh số ngẫu nhiên an toàn. */
+    internal fun newState(): String = List(2) { java.util.UUID.randomUUID() }.joinToString("").replace("-", "")
+
+    internal fun address(path: String, query: Map<String, String>, state: String): String =
+        SaolaRoutes.apiURL.trimEnd('/') + path + "?" + (query + ("state" to state)).toSortedMap().entries
+            .joinToString("&") { (k, v) -> "${SaolaRoutes.encodeSegment(k)}=${SaolaRoutes.encodeSegment(v)}" }
+
+    /** Đổi vé lấy phiên; ném lỗi khi máy chủ từ chối. */
+    internal suspend fun redeem(exchange: String, ticket: String, state: String) {
+        val reply = SaolaHttp.request("POST", SaolaAuth.route(exchange), SaolaValue.Obj(mapOf("ticket" to SaolaValue.Str(ticket), "state" to SaolaValue.Str(state))))
+        if (SaolaAuth.isValidSnapshot(reply["auth"])) runCatching { SaolaAuth.sync(reply["auth"]) }
     }
 
     /** Activity nhận liên kết (`onNewIntent`): trả `true` nếu là của lượt đăng nhập đang chờ. */

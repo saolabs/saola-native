@@ -126,7 +126,7 @@ object SaolaRoutes {
         return bestRoute?.let { bestScore to it }
     }
 
-    private fun encodeSegment(s: String): String =
+    internal fun encodeSegment(s: String): String =
         URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     private fun decodePart(s: String): String =
