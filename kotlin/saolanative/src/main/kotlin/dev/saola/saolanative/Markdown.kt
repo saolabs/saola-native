@@ -34,6 +34,9 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 
 /**
  * Markdown of `data-native-markdown`, same subset as the Swift `SaolaMarkdown`: headings, lists, quotes,
@@ -61,10 +64,7 @@ fun SaolaMarkdown(source: String) {
                         modifier = Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(8.dp))
                             .horizontalScroll(rememberScrollState()).padding(12.dp),
                     )
-                    kind.startsWith("h") -> Inline(
-                        text,
-                        style = (if (kind == "h1") MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium).copy(fontWeight = FontWeight.Bold),
-                    )
+                    kind.startsWith("h") -> Inline(text, style = markdownHeading(kind[1].digitToInt(), LocalTextStyle.current))
                     else -> Row(Modifier.padding(start = (kind[2].digitToInt() * 18).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(kind.substring(3), Modifier.alignByBaseline())
                         Inline(text, Modifier.alignByBaseline())
@@ -73,6 +73,15 @@ fun SaolaMarkdown(source: String) {
             }
         }
     }
+}
+
+/**
+ * The text around the answer, larger and bold, in the same proportions as the Swift side: a Material style here would
+ * bring its own size, spacing and font. The page's line height is meant for paragraphs, so a heading that wraps has its own.
+ */
+internal fun markdownHeading(level: Int, text: TextStyle): TextStyle {
+    val scale = when (level) { 1 -> 1.45f; 2 -> 1.25f; 3 -> 1.08f; else -> 1f }
+    return text.copy(fontSize = (if (text.fontSize.isSpecified) text.fontSize else 16.sp) * scale, lineHeight = 1.3.em, fontWeight = FontWeight.Bold)
 }
 
 /** Each block as its kind (`p`, `h1`…, `hr`, `quote`, `code`, `table`, `math`, `li<depth><marker>`) and text. */

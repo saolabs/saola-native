@@ -5,6 +5,7 @@ import SwiftUI
 /// or HTML. Swap in a CommonMark package if answers need more.
 public struct SaolaMarkdown: View {
     let blocks: [Block]
+    @Environment(\.font) private var font
 
     public init(_ source: String) { blocks = Self.parse(source) }
 
@@ -33,7 +34,8 @@ public struct SaolaMarkdown: View {
     @ViewBuilder private func view(_ block: Block) -> some View {
         switch block {
         case .paragraph(let text): inline(text)
-        case .heading(let level, let text): inline(text).font(level == 1 ? .title2 : level == 2 ? .title3 : .headline).bold()
+        // the page's line spacing is meant for its paragraphs: a heading that wraps keeps its lines together
+        case .heading(let level, let text): inline(text).font(heading(level)).bold().lineSpacing(0)
         case .item(let depth, let marker, let text):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: marker)
@@ -66,6 +68,17 @@ public struct SaolaMarkdown: View {
         case .math(let tex): SaolaMathView(tex: tex)
         case .rule: Divider()
         }
+    }
+
+    /// The font around the answer, larger: naming a text style here would bring the system's font back.
+    private func heading(_ level: Int) -> Font {
+        let font = font ?? .body
+        #if compiler(>=6.2) // `Font.scaled` chỉ có từ SDK của Xcode 26
+        if #available(iOS 26, macOS 26, *) { return font.scaled(by: level == 1 ? 1.45 : level == 2 ? 1.25 : level == 3 ? 1.08 : 1) }
+        #endif
+        // ponytail: older systems cannot resize a font they are handed, so headings there stand out by weight only;
+        // pass the size and family from the compiler if they need more
+        return font
     }
 
     private func inline(_ text: String) -> SaolaInlineMarkdown { SaolaInlineMarkdown(text: text) }

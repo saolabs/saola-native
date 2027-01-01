@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import SaolaNative
 
@@ -19,5 +20,21 @@ final class MarkdownTests: XCTestCase {
 
     func testAnUnclosedFenceKeepsItsText() {
         XCTAssertEqual(SaolaMarkdown.parse("```\nx"), [.code("x")])
+    }
+
+    /// A heading is the surrounding font, larger and bold: a page set in a packed font must not show the system's in its answers.
+    @MainActor func testHeadingsKeepTheFontAroundThem() {
+        func pixels(_ view: some View) -> Data? {
+            let image = ImageRenderer(content: view.frame(width: 900, alignment: .leading)).cgImage
+            return image?.dataProvider?.data as Data?
+        }
+        for (level, scale) in [1.45, 1.25, 1.08, 1].enumerated() {
+            var size: CGFloat = 100
+            if #available(iOS 26, macOS 26, *) { size *= scale }
+            let heading = pixels(SaolaMarkdown(String(repeating: "#", count: level + 1) + " Tiêu đề").font(.custom("Georgia", fixedSize: 100)))
+            XCTAssertNotNil(heading)
+            XCTAssertEqual(heading, pixels(Text("Tiêu đề").font(.custom("Georgia", fixedSize: size)).bold()), "h\(level + 1)")
+            XCTAssertNotEqual(heading, pixels(Text("Tiêu đề").font(.system(size: size)).bold()), "h\(level + 1)")
+        }
     }
 }
