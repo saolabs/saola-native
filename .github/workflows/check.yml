@@ -19,6 +19,9 @@ jobs:
   swift:
     # máy arm64 (`macos-15`, `macos-latest`) của GitHub hay thiếu, job bị huỷ sau 15 phút: actions/runner-images#15291
     runs-on: macos-15-intel
+    env:
+      # GPU ảo của máy này thiếu bản shader dựng sẵn, Metal dừng cả tiến trình khi test vẽ chữ: ghi log rồi vẽ tiếp (như saola-ui; actions/runner-images#14751)
+      MTL_ERROR_MODE: nslog
     steps:
       - uses: actions/checkout@v5
       - run: swift test
