@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.17 - 2027-01-01
+
+- Bảo mật (iOS/macOS/Android): `App.Auth.oauth` tạo một `state` bí mật cho mỗi lượt, gửi kèm route bắt đầu và lúc đổi vé, như bản Tauri. Máy chủ lưu `state` cùng vé thì vé bị app khác khai trùng scheme bắt được không mở được phiên.
+
 ## 0.4.16 - 2026-12-31
 
 - Thêm (iOS 26+): `SaolaRoot` bọc `NavigationStack` trong `UITabBarController` gốc của hệ thống (`SaolaNativeTabHost`, `SaolaTabBarState`), giữ một thanh tab xuyên suốt các lần chuyển route (`SaolaRouter.replace`) để hiệu ứng giọt nước kính lỏng (Liquid Glass) chạy mượt.
