@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## 0.4.20 - 2027-01-02
 
 - Thêm (iOS/macOS/Android): `saolaScrollX(min:)` cho bảng có `min-width` trong hộp cuộn ngang: nội dung rộng ít nhất bằng mức đó, hộp rộng hơn thì lấp đầy.
 - Thêm (iOS/macOS): `saolaWidth(_:min:)` cho `width: N%`, tính theo hộp cha.
