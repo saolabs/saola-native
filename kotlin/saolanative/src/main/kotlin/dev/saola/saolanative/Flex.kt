@@ -14,6 +14,12 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.LayoutModifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -205,9 +211,42 @@ fun SaolaTableRow(content: @Composable () -> Unit) {
 @Composable
 fun SaolaTableGroup(content: @Composable () -> Unit) = content()
 
-/** `overflow-x: auto` quanh nội dung không xuống dòng được. */
+/** `overflow-x: auto` quanh nội dung không xuống dòng được; `min`: quanh bảng có `min-width`, rộng bằng hộp nhưng không dưới `min`. */
 @Composable
-fun Modifier.saolaScrollX(): Modifier = horizontalScroll(rememberScrollState())
+fun Modifier.saolaScrollX(min: Dp = 0.dp): Modifier {
+    val scroll = horizontalScroll(rememberScrollState())
+    if (min <= 0.dp) return scroll
+    // trong khung cuộn: bề ngang tối đa vô hạn, bề ngang tối thiểu là bề ngang của hộp
+    return scroll.layout { measurable, constraints ->
+        val width = max(constraints.minWidth, min.roundToPx())
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+}
+
+/**
+ * Cột có con `flex: 1`: chiều cao chưa ấn định thì cao bằng nội dung như CSS. `weight` của Compose khi đó ra 0 (trang cuộn)
+ * hoặc giãn hết trần của cha (cột lồng nhau).
+ */
+fun Modifier.saolaAutoHeight(): Modifier = this.then(SaolaAutoHeight)
+
+private object SaolaAutoHeight : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val natural = if (constraints.hasFixedHeight) null else try {
+            measurable.maxIntrinsicHeight(constraints.maxWidth)
+        } catch (_: IllegalStateException) {
+            null // SubcomposeLayout (BoxWithConstraints, Lazy*) không trả intrinsic
+        }
+        val placeable = measurable.measure(if (natural == null) constraints else constraints.copy(maxHeight = natural.coerceIn(constraints.minHeight, constraints.maxHeight)))
+        return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+    // hỏi thẳng nội dung: bản mặc định chạy lại `measure`, cột lồng nhau sẽ đo gấp đôi ở mỗi tầng
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = measurable.maxIntrinsicHeight(width)
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = measurable.minIntrinsicHeight(width)
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = measurable.maxIntrinsicWidth(height)
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = measurable.minIntrinsicWidth(height)
+}
 
 /** `display: grid`: cột `fr` là số dương (chia phần còn lại theo tỉ lệ), cột `px` là số âm (dp). */
 @Composable

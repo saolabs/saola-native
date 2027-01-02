@@ -71,4 +71,37 @@ final class FlexTests: XCTestCase {
         XCTAssertEqual(rigid.sizeThatFits(in: CGSize(width: 500, height: 1000)).width, 240)
     }
     #endif
+
+    #if os(macOS)
+    /// Bảng `min-width: 960px` trong hộp hẹp giữ 960 và cuộn; hộp rộng hơn thì bảng rộng bằng hộp.
+    @MainActor
+    func testBangCoMinWidthCuonNgang() {
+        for (box, expected) in [(375.0, 960.0), (1200.0, 1200.0)] {
+            var size = CGSize.zero
+            let table = SaolaTable { SaolaTableRow { Text("a").frame(maxWidth: .infinity); Text("b").frame(maxWidth: .infinity) } }
+                .frame(minWidth: 960, maxWidth: .infinity, alignment: .topLeading)
+                .background(GeometryReader { g in Color.clear.onAppear { size = g.size }.onChange(of: g.size) { size = $1 } })
+                .saolaScrollX(min: 960)
+            let host = NSHostingView(rootView: VStack(spacing: 0) { table; Spacer(minLength: 0) }.frame(width: box, height: 400))
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: box, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            XCTAssertEqual(size.width, expected, accuracy: 1)
+            XCTAssertGreaterThan(size.height, 10)
+            XCTAssertLessThan(size.height, 60)
+        }
+    }
+
+    /// `width: 47%` là phần của bề ngang cha, không dưới `min-width`.
+    @MainActor
+    func testBeNgangPhanTram() {
+        for (share, expected) in [(0.47, 94.0), (0.02, 10.0)] {
+            let bar = Color.red.frame(height: 10).frame(maxWidth: .infinity).saolaWidth(share, min: 10)
+            let size = NSHostingController(rootView: bar).sizeThatFits(in: CGSize(width: 200, height: 50))
+            XCTAssertEqual(size.width, expected, accuracy: 0.5)
+            XCTAssertEqual(size.height, 10, accuracy: 0.5)
+        }
+    }
+    #endif
 }

@@ -116,6 +116,22 @@ public extension View {
 
 private struct SaolaRowStartKey: LayoutValueKey { static let defaultValue = false }
 
+/// `width: N%`: bề ngang bằng một phần bề ngang được cho, chiều cao theo nội dung.
+struct SaolaShare: Layout {
+    let share: CGFloat
+    let min: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.map { $0.isFinite ? Swift.max($0 * share, min) : $0 }
+        let size = subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)) ?? .zero
+        return CGSize(width: width.flatMap { $0.isFinite ? $0 : nil } ?? size.width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// `<table>`: các ô là con phẳng, `SaolaTableRow` đánh dấu đầu hàng; cột rộng theo nội dung như web.
 public struct SaolaTable: Layout {
     public init() {}
@@ -186,6 +202,13 @@ public struct SaolaTableGroup<Content: View>: View {
 public extension View {
     /// `overflow-x: auto` quanh nội dung không xuống dòng được.
     func saolaScrollX() -> some View { ScrollView(.horizontal, showsIndicators: false) { self }.fixedSize(horizontal: false, vertical: true) }
+    /// `overflow-x: auto` quanh bảng có `min-width`: rộng bằng hộp nhưng không dưới `min`.
+    func saolaScrollX(min: CGFloat) -> some View {
+        containerRelativeFrame(.horizontal, alignment: .topLeading) { width, _ in Swift.max(width, min) }.saolaScrollX()
+    }
+
+    /// `width: 47%`: phần của bề ngang cha đưa cho.
+    func saolaWidth(_ share: CGFloat, min: CGFloat = 0) -> some View { SaolaShare(share: share, min: min) { self } }
 
     /// `data-native-scroll-if`: cuộn dọc khi `when` đúng.
     @ViewBuilder func saolaScrollY(when: Bool) -> some View {

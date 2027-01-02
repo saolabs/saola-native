@@ -1,5 +1,11 @@
 # Changelog
 
+## Chưa phát hành
+
+- Thêm (iOS/macOS/Android): `saolaScrollX(min:)` cho bảng có `min-width` trong hộp cuộn ngang: nội dung rộng ít nhất bằng mức đó, hộp rộng hơn thì lấp đầy.
+- Thêm (iOS/macOS): `saolaWidth(_:min:)` cho `width: N%`, tính theo hộp cha.
+- Thêm (Android): `saolaAutoHeight()` để cột tự cao theo nội dung vẫn giữ con `flex: 1`.
+
 ## 0.4.19 - 2027-01-01
 
 - Sửa (iOS/macOS/Android): máy chủ bỏ phiên đã lưu (đổi mật khẩu, đăng xuất mọi thiết bị) thì lời gọi đọc được gửi lại như khách. Trước đây app mở ra thiếu dữ liệu công khai và báo «Unauthorized» tới khi mở lại. Lời gọi ghi vẫn báo 401.
